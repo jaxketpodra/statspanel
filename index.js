@@ -1103,13 +1103,16 @@ const BUILTIN_FIELD_DEFS = {
     bloodline: { fields: { bloodline: '普通', constitution: '普通' }, type: 'text' },
 };
 
-/** 默认模块渲染顺序（用户可拖拽排序：settings.moduleOrder） */
+/** 默认模块渲染顺序（用户可拖拽排序：settings.moduleOrder）
+ *  v7.5.6：重排——core 组（世界/玩家/角色核心）优先，world 扩展、player 扩展次之，NSFW/高级最后。
+ *  原顺序 npc 系全部在前导致「玩家组在最下面」（哥哥出厂重置后暴露） */
 const DEFAULT_MODULE_ORDER = [
-    'memory', 'npc_core', 'npc_list', 'quick_actions', 'multi_affection', 'taming',
-    'appearance', 'outfit', 'equipment', 'physiology', 'effects', 'bondage', 'fluids',
-    'sex_exp', 'pregnancy', 'npc_inventory', 'secrets', 'bloodline', 'history',
-    'world', 'world_events', 'factions', 'story_progress', 'currency',
-    'player', 'player_status', 'inventory', 'growth', 'reputation',
+    'world', 'player', 'player_status', 'inventory', 'npc_core', 'npc_list', 'quick_actions',
+    'world_events', 'factions', 'story_progress', 'currency',
+    'growth', 'reputation',
+    'memory', 'multi_affection', 'outfit', 'equipment', 'physiology', 'npc_inventory',
+    'taming', 'appearance', 'effects', 'bondage', 'fluids', 'sex_exp', 'pregnancy',
+    'secrets', 'bloodline', 'history',
 ];
 
 /** 模块渲染顺序（用户自定义优先，自定义模块追加尾部） */
@@ -1120,6 +1123,17 @@ function getModuleOrder() {
         if (!o.includes('appearance')) {   // v4.9：兼容旧设置，外貌模块自动补上（插在 taming 后）
             const ti = o.indexOf('taming');
             o.splice(ti === -1 ? 1 : ti + 1, 0, 'appearance');
+        }
+        // v7.5.6：moduleOrder 缺任何开启的内置模块（拖拽保存时该模块正关闭/旧版顺序）→ 按默认顺序位置补插，防「模块从列表消失」
+        for (const mk of DEFAULT_MODULE_ORDER) {
+            if (o.includes(mk) || !isModuleOn(mk)) continue;
+            const di = DEFAULT_MODULE_ORDER.indexOf(mk);
+            let inserted = false;
+            for (let i = di - 1; i >= 0; i--) {
+                const prev = DEFAULT_MODULE_ORDER[i];
+                if (o.includes(prev)) { o.splice(o.indexOf(prev) + 1, 0, mk); inserted = true; break; }
+            }
+            if (!inserted) o.unshift(mk);
         }
         return o;
     }
