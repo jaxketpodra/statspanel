@@ -950,10 +950,13 @@
 }
 .ws-mod-toggle-grid .ws-core { display: none; }   /* 网格里太挤，隐藏核心角标 */
 /* v7.5.11 流式状态块：内容透明 + 高度压成一行 + 覆盖「⏳ 状态更新中…」（不占大空白、高度固定不抖滚动）；生成完移除 class 严格重藏 */
+/* v7.5.12：协议一次输出三个 JSON 块（状态+记忆+总结）→ 三个 pre 都加 class 会显示三个提示条——兄弟选择器让后续 pre 完全收起，只留第一个 */
 pre.ws-streaming {
     max-height: 26px !important;
     overflow: hidden !important;
     color: transparent !important;
+    font-size: 0 !important;          /* 内容彻底不可见，不占行高（防露出） */
+    line-height: 0 !important;
     position: relative !important;
     background: color-mix(in srgb, var(--ws-accent, #7c5cff) 8%, transparent) !important;
     border-radius: 6px !important;
@@ -967,10 +970,18 @@ pre.ws-streaming::after {
     top: 50%;
     transform: translateY(-50%);
     color: #8a85a8;
-    font-size: 11px;
-    line-height: 1;
+    font-size: 11px !important;
+    line-height: 1 !important;
     white-space: nowrap;
     pointer-events: none;
+}
+/* 同一条消息里后续的状态块 pre 完全收起（高度 0、无 margin/padding），只保留第一个提示条 */
+pre.ws-streaming ~ pre.ws-streaming {
+    display: none !important;
+    max-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
 }
 /* v7.5 组级字段开关 chips */
 .ws-mod-groups { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 4px 2px; }
