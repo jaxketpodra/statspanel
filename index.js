@@ -5359,31 +5359,35 @@ function hideAllStateBlocks() {
 
 // v7.5.3 流式输出即时隐藏：LLM 逐 token 输出状态块时（不完整 JSON），代码块会裸露在聊天里出戏——
 // ST 流式只改 DOM 不 emit MESSAGE_UPDATED，扩展收不到事件，必须用 MutationObserver 盯 DOM。
-// 宽松匹配：内容以 { 开头即藏（状态块协议强制以 { 开头）；生成结束 restoreAndRehideBlocks 恢复+严格重判，可逆无误藏
+// v7.5.5 重做（哥哥实测「疯狂闪烁」）：
+//  ① display:none 会让消息高度随代码块显隐变化 → 滚动条跳动 → 对话框抖 → 改用 visibility:hidden（占位但不可见，零布局影响）
+//  ② debounce 80ms 期间代码块可见（token 快时一直闪）→ 改同步处理 addedNodes：新 pre 一插入立刻藏，无可见窗口
+//  ③ 宽松匹配：内容以 { 开头即藏（状态块协议强制以 { 开头）；生成结束 restoreAndRehideBlocks 恢复+严格重判，可逆无误藏
 function setupStreamingBlockHider() {
     if (window.__wsBlockHider) return;
     const chatEl = document.getElementById('chat');
     if (!chatEl) return;
     window.__wsBlockHider = true;
-    let timer = null;
-    const scan = () => {
-        timer = null;
-        try {
-            chatEl.querySelectorAll('pre').forEach(pre => {
-                const txt = (pre.textContent || '').trim();
-                if (txt.startsWith('{')) pre.style.display = 'none';
-            });
-        } catch (e) { }
-    };
-    new MutationObserver(() => {
-        if (timer) return;
-        timer = setTimeout(scan, 80);   // token 风暴合并
+    new MutationObserver((muts) => {
+        for (const m of muts) {
+            for (const node of m.addedNodes) {
+                if (node.nodeType !== 1) continue;
+                const pres = node.tagName === 'PRE' ? [node] : (node.querySelectorAll ? Array.from(node.querySelectorAll('pre')) : []);
+                for (const pre of pres) {
+                    const txt = (pre.textContent || '').trim();
+                    if (txt.startsWith('{')) pre.style.visibility = 'hidden';   // 占位隐藏，不抖滚动
+                }
+            }
+        }
     }).observe(chatEl, { childList: true, subtree: true });
 }
 /** 生成结束：恢复所有 pre 显示（放走流式宽松误藏的剧情代码块），再按严格规则重藏状态块 */
 function restoreAndRehideBlocks() {
     try {
-        document.querySelectorAll('#chat .mes pre').forEach(pre => { pre.style.display = ''; });
+        document.querySelectorAll('#chat .mes pre').forEach(pre => {
+            pre.style.display = '';
+            pre.style.visibility = '';
+        });
         hideAllStateBlocks();
     } catch (e) { }
 }
