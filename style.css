@@ -6,7 +6,7 @@
     z-index: 9999;
     width: 168px;
     height: 168px;
-    background: url('./assets/安琪待机.png') no-repeat 0 0;
+    background: url('./assets/待机.png') no-repeat 0 0;
     background-size: 672px 1848px;   /* 4列 x 11行，每帧 168px */
     cursor: grab;
     transition: transform 0.2s;      /* v5.6.1：看板娘恢复完全可见（撤销 v5.5 半隐身） */

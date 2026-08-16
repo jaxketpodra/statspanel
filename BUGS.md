@@ -12,14 +12,14 @@
 | v7.5.9 | 自定义模块无联动 | INIT_REQUIRED/enabledModules/一键全开/CHARACTER INIT 提示不含自定义模块 | ✅ |
 | v7.5.10 | 记忆默认展开 + 滚动丢失 | `!== false` 把 undefined 当展开；#ws-mem-view 滚动未保存 | ✅ |
 | v7.5.11-13 | 流式状态块裸露/闪烁/三提示条/露代码 | display:none 抖滚动→visibility 大空白→hljs 覆盖 code 颜色→兄弟选择器在 ST 结构下不可靠 | ✅ |
-| v7.5.14 | 记忆展开状态 key 漂移 | toggle 记录「⭐王琳」vs 渲染读「王琳」（主角卡 ⭐ 前缀）→ 每次重渲染折叠 | ✅ |
+| v7.5.14 | 记忆展开状态 key 漂移 | toggle 记录「⭐示例角色」vs 渲染读「示例角色」（主角卡 ⭐ 前缀）→ 每次重渲染折叠 | ✅ |
 
 ## 二、本次审查新发现
 
 | 编号 | 严重度 | 问题 | 状态 |
 |:---|:---|:---|:---|
 | B1 | 高 | msgSnapshots 无容量上限 → 长聊天内存泄漏 | ✅ v7.5.15 加 SNAPSHOT_MAX 清理 |
-| B2 | 中 | applyDiff add 对象无 npc_ 前缀 → 幽灵实体（worldState.周曼 面板不识别） | ✅ v7.5.15 统一 npcKey |
+| B2 | 中 | applyDiff add 对象无 npc_ 前缀 → 幽灵实体（worldState.示例角色 面板不识别） | ✅ v7.5.15 统一 npcKey |
 | B3 | 中 | 自定义模块关闭后 NPC 卡仍渲染（3208 不查 cm.on） | ✅ v7.5.15 加 def.on 检查 |
 | B4 | 低 | loadState IDB 分支跳过清理逻辑（图片/世界类型/玩家名实体） | ⏳ 待修（抽公共清理函数） |
 | B5 | 低 | expandedSections 跨聊天残留 | ✅ v7.5.15 切聊天重置 |
@@ -37,7 +37,7 @@
 - **extractDiff 数组值丢弃**：set/inc/add 传数组被 mergeOpValue 忽略——协议未用数组值，低风险。
 - **流式隐藏 GENERATION_ENDED 300ms 恢复**：与 MESSAGE_RECEIVED 重判幂等，慢渲染由 MutationObserver 持续兜底。
 
-## 四、待哥哥验证（诊断中）
+## 四、待用户验证（诊断中）
 
 - **设置界面开着时 LLM 输出完"状态没更新"**：诊断日志 v7.5.7 已加（console `🔍 输出后诊断`）——待贴日志定位是校验拦截/LLM 无变化/渲染三选一。
 - **模块顺序拖拽"修改无用"**：v7.5.6 重排默认顺序 + getModuleOrder 补漏——待验证拖拽后列表重排。

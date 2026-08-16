@@ -34,7 +34,7 @@ import {
 // ============================================================
 // 常量
 // ============================================================
-const MEM_PREFIX = '安琪的角色卡管理-';   // 命名防冲突前缀（哥哥钦定）
+const MEM_PREFIX = '安琪的角色卡管理-';   // 命名防冲突前缀（用户钦定）
 const MEM_SUFFIX = '-记忆';
 const GROUP_TAG = 'statspanel:';         // 条目分组前缀
 const COMMENT_TAG = '由安琪的角色卡管理自动维护';
@@ -42,8 +42,8 @@ const CORE_LIMIT = 600;                  // 核心条目字符上限
 const RECENT_LIMIT = 5;                  // 近期动态桶事件条数
 const BOND_LIMIT = 8;                    // 重要羁绊条数
 const ACTIVE_WINDOW = 6;                 // 活跃角色检测窗口（最近消息数）
-const SUMMARY_EVERY = 30;                // 对话摘要触发轮数（哥哥拍板）
-const KEEP_RECENT = 10;                  // 摘要保留最近轮数（哥哥拍板）
+const SUMMARY_EVERY = 30;                // 对话摘要触发轮数（用户拍板）
+const KEEP_RECENT = 10;                  // 摘要保留最近轮数（用户拍板）
 const MAX_EVENTS_PER_TURN = 3;           // 每轮 events.add 上限
 
 // 条目类型（group 后缀）
@@ -62,11 +62,11 @@ let msgCounter = 0;          // 摘要计数
 let lastSummaryAt = 0;       // 上次摘要时的 chat 长度
 let memSettings = loadMemSettings();
 let lastMemError = null;   // v3：上轮记忆写入失败原因（'json' | 'cap' | null，注入提示用）
-// v3 总结触发状态（哥哥拍板：小总结每 N 轮触发；小总结 20 次后大总结压缩）
+// v3 总结触发状态（用户拍板：小总结每 N 轮触发；小总结 20 次后大总结压缩）
 let summaryTrigger = 'none';   // 'none' | 'mini' | 'now'（buildProtocol 读取注入 [SUMMARY]/[SUMMARY NOW]）
 let summaryCounter = 0;        // 距上次小总结的轮数
 let miniSummaryCount = 0;      // 小总结累计次数（BIG_SUMMARY_EVERY 次后触发大总结）
-const BIG_SUMMARY_EVERY = 20;  // 小总结 20 次 → 大总结（哥哥拍板）
+const BIG_SUMMARY_EVERY = 20;  // 小总结 20 次 → 大总结（用户拍板）
 // 回退快照支持（2026-08-14）：隐藏楼层范围记录（供消息级快照恢复 unhide）
 let hiddenRanges = [];          // [{start, end}] 本消息触发的总结隐藏楼层
 let lastHiddenByMes = null;     // 最近一次隐藏楼层关联的消息 index（index.js 快照用）
@@ -233,7 +233,7 @@ async function detectAndSetup() {
         return;
     }
 
-    // 📌 记忆写「作者绑定的书」（哥哥拍板：角色卡只能绑定一本世界书，不能搞新书顶掉作者的）
+    // 📌 记忆写「作者绑定的书」（用户拍板：角色卡只能绑定一本世界书，不能搞新书顶掉作者的）
     // 作者书（data.extensions.world）优先，跨聊天共享 = 角色记忆；无作者书才用专属书（自动建+链接）
     // statspanel 状态树（道具/好感/数值）本来就是 per-chat 隔离的（localStorage 按 chatId），新聊天自动重置
     const charWorld = ch.data?.extensions?.world;
@@ -261,7 +261,7 @@ async function detectAndSetup() {
     }
     if (!bookExists) {
         // v5.2：作者内嵌世界书（character_book）存在 → 不弹我们的窗（避免和 ST 的
-        // 「Import Card Lore」弹窗打架，哥哥实测双弹窗）。等用户确认 ST 导入 →
+        // 「Import Card Lore」弹窗打架，用户实测双弹窗）。等用户确认 ST 导入 →
         // extensions.world 绑定作者书 → 下次检测走上面作者书分支自动接管。
         // 用户拒绝导入 → 也不建专属书（作者书随时可导入，避免两套书并存混乱）
         const chData = ch.data || {};
@@ -284,7 +284,7 @@ async function detectAndSetup() {
         try {
             await saveWorldInfo(book, { entries: {} }, true);
             console.log('[Memory] 🆕 建专属记忆书:', book);
-            // v4.10.3 列表即时可见（哥哥：「世界书看不到必须刷新浏览器」）：
+            // v4.10.3 列表即时可见（用户：「世界书看不到必须刷新浏览器」）：
             // 不调 updateWorldInfoList（trigger change → AutoComplete 崩），改数据+DOM 双插，零事件
             if (!world_names.includes(book)) {
                 world_names.push(book);
@@ -318,7 +318,7 @@ async function detectAndSetup() {
     }
 }
 
-// 交互气泡：右下角悬浮非模态（哥哥：模态弹窗出戏，v4.10.5 改悬浮气泡）
+// 交互气泡：右下角悬浮非模态（用户：模态弹窗出戏，v4.10.5 改悬浮气泡）
 async function askSetupChoice(charName) {
     return new Promise((resolve) => {
         try {
@@ -353,13 +353,13 @@ function bindEvents() {
     // 注意：MESSAGE_RECEIVED 不在引擎里绑，由 index.js 的 onMessageReceived 统一调 processMemoryMessage()
     // （防止同一消息被两个监听器各处理一次 → 记忆重复写入）
     eventSource.on(event_types.CHAT_CHANGED, onMemChatChanged);
-    // 删除聊天记录 = 世界重置 → 该聊天的记忆条目删除（哥哥拍板："还要记忆干啥"）
+    // 删除聊天记录 = 世界重置 → 该聊天的记忆条目删除（用户拍板："还要记忆干啥"）
     eventSource.on(event_types.CHAT_DELETED, onChatDeleted);
 }
 
 // 删除聊天 → 删除该聊天的记忆条目 + 悬浮气泡提醒
 async function onChatDeleted(chatFileName) {
-    // v4.10.5 竞态修复（哥哥实测「记忆没删+弹窗没出」）：删当前聊天时 replaceCurrentChat 先触发
+    // v4.10.5 竞态修复（用户实测「记忆没删+弹窗没出」）：删当前聊天时 replaceCurrentChat 先触发
     // CHAT_CHANGED → memBook/memData 被清空重建中 → 旧代码早退 = 啥都没干。
     // 修复：运行时书不可用就自己按角色解析加载，不依赖 memBook 状态
     try {
@@ -384,7 +384,7 @@ async function onChatDeleted(chatFileName) {
         if (removed) {
             await saveWorldInfo(book, data, true);
             console.log(`[Memory] 🗑️ 聊天「${chatFileName}」已删除，清除记忆条目 ${removed} 条（世界重置）`);
-            // v4.10.5：模态弹窗 → 悬浮气泡（哥哥：出戏）
+            // v4.10.5：模态弹窗 → 悬浮气泡（用户：出戏）
             try { toastr.info(`已删除该聊天的 ${removed} 条记忆，世界已重置`, '🧠 记忆清理'); } catch (e) { }
         }
     } catch (e) {
@@ -395,7 +395,7 @@ async function onChatDeleted(chatFileName) {
 // ============================================================
 // v6.8 写回防覆盖：ST 的 loadWorldInfo 读内存缓存（worldInfoCache）——
 // 用户在世界书 UI 关闭条目（disable:true）后，缓存可能还是旧状态（或根本没同步），
-// 我们直接用旧 data 写回 → 把用户关闭的条目重新打开（哥哥实测 bug）
+// 我们直接用旧 data 写回 → 把用户关闭的条目重新打开（用户实测 bug）
 // 修复：每次保存前 fetch 直读磁盘（绕过缓存），合并「磁盘最新状态 + 我们的记忆条目」
 // ============================================================
 async function freshLoadWorldInfo(name) {
@@ -462,7 +462,7 @@ export function extractMemoryOps(text) {
 // 记忆归属解析：for 显式指定 > 状态块 npc 路径 > 消息发送者
 function resolveMemoryOwner(ops, actorName) {
     if (ops?.for && String(ops.for).trim()) return String(ops.for).trim();
-    // 从同一条消息的状态块推断：找第一个 npc_ 路径（npc_苏桃.xxx → 苏桃）
+    // 从同一条消息的状态块推断：找第一个 npc_ 路径（npc_小美.xxx → 小美）
     try {
         const lastMes = Array.isArray(chat) ? chat[chat.length - 1] : null;
         if (lastMes && lastMes.mes) {
@@ -534,8 +534,8 @@ export async function applyMemoryOps(ops, actorName) {
     const who = resolveMemoryOwner(ops, actorName);
     if (!who) return;
 
-    // ⚠️ v4.4 用户名拦截（哥哥拍板：记忆 key/归属必须是角色名，绝不能用用户名）：
-    // LLM 可能把 for 写成事件主角（阿咔咔丶/{{user}}）——记忆归属者必须是角色，玩家名直接丢弃
+    // ⚠️ v4.4 用户名拦截（用户拍板：记忆 key/归属必须是角色名，绝不能用用户名）：
+    // LLM 可能把 for 写成事件主角（玩家名/{{user}}）——记忆归属者必须是角色，玩家名直接丢弃
     try {
         const ctx = getContext();
         const playerName = ctx.name1 || '{{user}}';
@@ -628,7 +628,7 @@ function addRecentEvents(charName, events) {
         const summary = String(ev.summary ?? '').trim().slice(0, 200);
         if (!summary) continue;
         const imp = Math.max(1, Math.min(5, Number(ev.importance) || 1));
-        // v4.2 分流（哥哥反馈 recent/bonds 重复）：importance≥4 只进羁绊桶，<4 只进近期桶，不双写
+        // v4.2 分流（用户反馈 recent/bonds 重复）：importance≥4 只进羁绊桶，<4 只进近期桶，不双写
         if (imp >= 4) {
             addBond(charName, ev);
             continue;
@@ -793,7 +793,7 @@ function computeActiveChars() {
 }
 
 // ============================================================
-// 8. 角色卡片记忆模块（哥哥需求：记忆做成卡片里可折叠模块，分离式也支持）
+// 8. 角色卡片记忆模块（用户需求：记忆做成卡片里可折叠模块，分离式也支持）
 // ============================================================
 // 判断条目是否有实际内容（排除头部说明行）
 function hasMemBody(e) {
@@ -870,7 +870,7 @@ export function getCharacterMemoryHtml(charName) {
                 }
             }
         }
-        // v7.4：读持久化展开状态（v7.5.10：默认折叠——只有显式开过的才展开；原 undefined 视为展开导致每次重渲染都摊开，哥哥实测「关闭了又展开」）
+        // v7.4：读持久化展开状态（v7.5.10：默认折叠——只有显式开过的才展开；原 undefined 视为展开导致每次重渲染都摊开，用户实测「关闭了又展开」）
         const memOpen = (typeof window !== 'undefined' && window.__wsExpandedMem)
             ? window.__wsExpandedMem[charName] === true
             : false;
@@ -894,7 +894,7 @@ export function getCharacterMemoryHtml(charName) {
 }
 
 // ============================================================
-// 聊天切换激活：同一本书内，按聊天分组隔离记忆（哥哥拍板方案）
+// 聊天切换激活：同一本书内，按聊天分组隔离记忆（用户拍板方案）
 // 当前聊天的条目 → 激活（disable=false）；其他聊天的条目 → 取消激活（disable=true，不注入）
 // 旧格式条目（无 chatTag，历史遗留）也禁用——记忆不跨聊天
 // ============================================================
@@ -906,7 +906,7 @@ export async function activateCurrentChatMemory() {
         for (const [uid, e] of Object.entries(memData.entries)) {
             if (!e.group || !e.group.startsWith(GROUP_TAG)) continue;
             const tag = chatTagOfGroup(e.group);
-            // v3（哥哥拍板不迁移）：无 chatTag 的旧格式条目直接删（不再收养）
+            // v3（用户拍板不迁移）：无 chatTag 的旧格式条目直接删（不再收养）
             if (tag === null) {
                 delete memData.entries[uid];
                 changed = true;
@@ -919,7 +919,7 @@ export async function activateCurrentChatMemory() {
                 changed = true;
                 continue;
             }
-            // v3（哥哥拍板不迁移）：三桶一律删——当前聊天的（有无内容都删）、其他聊天的也删
+            // v3（用户拍板不迁移）：三桶一律删——当前聊天的（有无内容都删）、其他聊天的也删
             {
                 const parts = e.group.split(':');
                 const kind = parts.length >= 4 ? parts[3] : (parts[2] || '');
@@ -980,7 +980,7 @@ export function ensureV3MemEntry(npcName) {
     } catch (e) { console.error('[Memory] v3 建记忆库失败:', e); return false; }
 }
 
-/** 清理旧三桶（哥哥拍板：不做迁移，旧三桶直接删干净——v3 单条目已接管，测试阶段不要旧数据） */
+/** 清理旧三桶（用户拍板：不做迁移，旧三桶直接删干净——v3 单条目已接管，测试阶段不要旧数据） */
 function cleanupLegacyBuckets(npcName) {
     if (!memData?.entries || !npcName) return;
     let changed = false;
@@ -1124,7 +1124,7 @@ export async function processSummary(ops) {
     }
 }
 // 角色出现时自动建记忆桶（核心/近期/羁绊三个空条目，LLM 写入前就能看到结构）
-// 桶头部说明（哥哥拍板：建桶时 content 就带"这是xx角色的xxx"说明，写入时共用）
+// 桶头部说明（用户拍板：建桶时 content 就带"这是xx角色的xxx"说明，写入时共用）
 function bucketHeader(charName, kind) {
     if (kind === KIND.CORE) return `这是${charName}角色的核心记忆（长期稳定认知）：`;
     if (kind === KIND.RECENT) return `这是${charName}角色的近期动态（自动记录）：`;
@@ -1146,7 +1146,7 @@ export function ensureNpcMemoryBuckets(npcName) {
                 }
                 entry.group = groupFor(npcName, kind);
                 entry.comment = `【${npcName}】${kindLabel(kind)} | ${COMMENT_TAG}`;
-                entry.content = bucketHeader(npcName, kind);   // 建桶即带说明（哥哥拍板）
+                entry.content = bucketHeader(npcName, kind);   // 建桶即带说明（用户拍板）
                 entry.key = [npcName];
                 entry.constant = false;
                 entry.order = 1000;
@@ -1160,7 +1160,7 @@ export function ensureNpcMemoryBuckets(npcName) {
         // ⚠️ immediately=true 立即落盘：共享防抖可能被后续 saveWorldInfo cancel 导致"内存有文件没有"
         // v6.8.1：本函数非 async（原裸 saveWorldInfo 无 await），refresh 用 .then 链不阻塞
         if (created) refreshMemDataBeforeSave().then(() => saveWorldInfo(memBook, memData, true));
-        // 自检：三个桶都在？（哥哥反馈"只建了一个核心记忆"）
+        // 自检：三个桶都在？（用户反馈"只建了一个核心记忆"）
         if (created) {
             for (const kind of [KIND.CORE, KIND.RECENT, KIND.BONDS]) {
                 if (!findEntry(npcName, kind)) console.warn('[Memory] ⚠️ 建桶后缺失:', npcName, kind);
@@ -1191,9 +1191,9 @@ export async function processMemoryMessage(message, mesId) {
     }
     message._memProcessed = true;
 
-    // 自动补建记忆桶：只按「状态树里实际出现的 npc 角色」建（苏桃/江晚晴/清月师尊…）
-    // ⚠️ 绝不按角色卡名建（群像卡"邻居姐姐们"不是角色！）——哥哥拍板
-    // ⚠️ v4.10.1：玩家名也不是 NPC（修仙书曾出现阿咔咔丶三桶——LLM 误把玩家当初始化对象）
+    // 自动补建记忆桶：只按「状态树里实际出现的 npc 角色」建（小美/小美/小美…）
+    // ⚠️ 绝不按角色卡名建（群像卡"邻居姐姐们"不是角色！）——用户拍板
+    // ⚠️ v4.10.1：玩家名也不是 NPC（修仙书曾出现玩家名三桶——LLM 误把玩家当初始化对象）
     try {
         const npcNames = typeof window.__wsGetNpcNames === 'function' ? window.__wsGetNpcNames() : [];
         const playerBlock = new Set([String(name1 || '').trim(), '{{user}}', '玩家', 'User', 'user'].filter(Boolean));
@@ -1223,7 +1223,7 @@ export async function processMemoryMessage(message, mesId) {
         }
     } catch (e) { console.warn('[Memory] 总结块处理失败:', e); }
 
-    // 总结触发计数（哥哥拍板：小总结每 N 轮触发一次；小总结 20 次后大总结）
+    // 总结触发计数（用户拍板：小总结每 N 轮触发一次；小总结 20 次后大总结）
     // 本轮设置 trigger → 下一轮生成时 buildProtocol 注入 [SUMMARY]/[SUMMARY NOW] → LLM 输出对应总结块
     summaryCounter++;
     if (summaryCounter >= (memSettings.summaryEvery ?? 20)) {
@@ -1317,7 +1317,7 @@ export function renderMemoryView(container) {
         <input type="range" id="ws-mem-cap" min="500" max="5000" step="100" value="${getMemCap()}" style="flex:1;accent-color:var(--SmartThemeBlurTintColor,#7c5cff)">
         <span id="ws-mem-cap-val" style="font-size:0.9em;width:44px;text-align:right">${getMemCap()}</span>
     </div>`;
-    // v3 总结设置（哥哥拍板：小总结每 N 轮 + 隐藏；小总结 20 次后大总结压缩）
+    // v3 总结设置（用户拍板：小总结每 N 轮 + 隐藏；小总结 20 次后大总结压缩）
     html += `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,0.12)">
         <span style="font-size:0.9em;white-space:nowrap" title="每 N 轮触发小总结（写世界书+隐藏旧楼层）；小总结 20 次后自动大总结压缩">📊 总结周期</span>
         <input type="range" id="ws-sum-every" min="5" max="50" step="5" value="${memSettings.summaryEvery ?? 20}" style="flex:1;accent-color:var(--SmartThemeBlurTintColor,#7c5cff)">
@@ -1422,7 +1422,7 @@ export async function manualSummarize() {
 }
 
 // ============================================================
-// 回退快照支持（2026-08-14：哥哥拍板「整份快照」+ swipe 回退重放方案A）
+// 回退快照支持（2026-08-14：用户拍板「整份快照」+ swipe 回退重放方案A）
 // index.js 在每条 AI 消息落地时调 getMemorySnapshot() 存档，
 // MESSAGE_DELETED / MESSAGE_SWIPED 时调 restoreMemorySnapshot() 恢复。
 // ============================================================

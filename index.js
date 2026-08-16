@@ -431,7 +431,7 @@ let preGenState = null;   // 生成前状态快照（swipe/regenerate 回退用�
 // v4.5：消息级状态快照（每条 AI 消息关联"生成前状态"，regenerate/swipe 精准回退）
 const msgSnapshots = new Map();   // mes.id → 生成前状态深拷贝
 let lastAiMesId = null;           // 最近一条 AI 消息 id（MESSAGE_DELETED 比对用）
-// 2026-08-14：回退快照 v2（哥哥拍板「整份快照」）——key 用 chat 数组 index（mesId），
+// 2026-08-14：回退快照 v2（用户拍板「整份快照」）——key 用 chat 数组 index（mesId），
 // 内容 = 状态 + 记忆 + 总结隐藏楼层 + chatMetadata 摘要，三系统一起回退
 const snapshots = new Map();      // mesId → { state, memory, hidden, metaSummary }
 const SNAPSHOT_MAX = 20;          // 快照上限（防聊天长内存膨胀）
@@ -667,8 +667,8 @@ function resolvePlayerGender() {
     const cfg = getCharConfig();
     if (cfg.playerGender) return cfg.playerGender;
     if (settings.playerGender !== 'auto') return settings.playerGender;
-    // v7.1.1：auto 只信「显式描述」，不信称呼词——「哥哥/姐姐」是 NPC 对玩家的叫法，
-    // 猫娘叫你「哥哥」不代表你是男的（实测翻车：测试猫娘卡全是「哥哥」→ 玩家被推断 male）
+    // v7.1.1：auto 只信「显式描述」，不信称呼词——「用户/姐姐」是 NPC 对玩家的叫法，
+    // 猫娘叫你「用户」不代表你是男的（实测翻车：测试猫娘卡全是「用户」→ 玩家被推断 male）
     const ch = characters?.[this_chid];
     const text = [ch?.description, ch?.personality, ch?.scenario, ch?.first_mes].filter(Boolean).join(' ').toLowerCase();
     // 显式表述：描述里直接说玩家性别（「你是女生」「玩家是女性」）
@@ -891,7 +891,7 @@ function loadState() {
             }
         }
     }
-    // v4.10.1：清理玩家名误建实体（npc_阿咔咔丶 这种——LLM 偶尔把玩家当初始化对象）
+    // v4.10.1：清理玩家名误建实体（npc_玩家名 这种——LLM 偶尔把玩家当初始化对象）
     for (const k of Object.keys(worldState)) {
         if (isPlayerNpcPath(k)) {
             console.warn('[WorldState] 🧹 清理玩家名NPC实体:', k);
@@ -1108,7 +1108,7 @@ const BUILTIN_FIELD_DEFS = {
 
 /** 默认模块渲染顺序（用户可拖拽排序：settings.moduleOrder）
  *  v7.5.6：重排——core 组（世界/玩家/角色核心）优先，world 扩展、player 扩展次之，NSFW/高级最后。
- *  原顺序 npc 系全部在前导致「玩家组在最下面」（哥哥出厂重置后暴露） */
+ *  原顺序 npc 系全部在前导致「玩家组在最下面」（用户出厂重置后暴露） */
 const DEFAULT_MODULE_ORDER = [
     'world', 'player', 'player_status', 'inventory', 'npc_core', 'npc_list', 'quick_actions',
     'world_events', 'factions', 'story_progress', 'currency',
@@ -1263,7 +1263,7 @@ function getValueByPath(obj, path) {
 }
 
 /** 动态注册 NPC：状态块路径中出现不存在的 npc_ 实体时自动创建（LLM 剧情驱动） */
-/** v4.10.1 玩家名不可作为 NPC 实体（LLM 误初始化防御：修仙书曾出现 npc_阿咔咔丶 → 玩家名记忆三桶） */
+/** v4.10.1 玩家名不可作为 NPC 实体（LLM 误初始化防御：修仙书曾出现 npc_玩家名 → 玩家名记忆三桶） */
 function isPlayerNpcPath(path) {
     const s = String(path || '');
     if (!s.startsWith('npc_')) return false;
@@ -1327,7 +1327,7 @@ function applyDiff(diff) {
         const { obj, key } = resolvePath(worldState, path);
         if (n && typeof n === 'object' && !Array.isArray(n)) {
             // 显式 add 实体对象：直接创建
-            // v7.5.15：统一 npcKey（LLM 偶发写 {"add":{"周曼":{...}}} 不带 npc_ 前缀 → 原逻辑存到 worldState.周曼 幽灵实体，面板不识别）
+            // v7.5.15：统一 npcKey（LLM 偶发写 {"add":{"小美":{...}}} 不带 npc_ 前缀 → 原逻辑存到 worldState.小美 幽灵实体，面板不识别）
             const npcKey = path.startsWith('npc_') ? path : ('npc_' + path);
             if (!worldState[npcKey]) {
                 const npcName = n.name || path.slice(4) || key;
@@ -1372,7 +1372,7 @@ function applyDiff(diff) {
  *  ②重复操作键合并而非覆盖（顶层键扫描器替代裸 JSON.parse，last-wins 丢数据根治） */
 function extractDiff(text) {
     if (!text) return null;
-    // 支持一条回复多个状态块：全部解析并合并（哥哥反馈：第二个角色出场不更新=多块只取第一个）
+    // 支持一条回复多个状态块：全部解析并合并（用户反馈：第二个角色出场不更新=多块只取第一个）
     const re = /```(?:json)?\s*(\{[\s\S]*?\})\s*```/g;
     const OPS = ['set', 'inc', 'add', 'del'];
     let match, merged = null;
@@ -1438,7 +1438,7 @@ function extractDiff(text) {
                 if (!merged.del) merged.del = [];
                 merged.del.push(...v.map(p => prefix ? prefix + '.' + p : p));
             } else if (v && typeof v === 'object') {
-                // v7.1.1 容错：LLM 偶发写对象格式 {"del":{"path":值}} → 取键当路径（实测：LLM 输出 "del":{"npc_咪咪.affections.family":57}）
+                // v7.1.1 容错：LLM 偶发写对象格式 {"del":{"path":值}} → 取键当路径（实测：LLM 输出 "del":{"npc_小美.affections.family":57}）
                 if (!merged.del) merged.del = [];
                 for (const p of Object.keys(v)) merged.del.push(prefix ? prefix + '.' + p : p);
             }
@@ -1497,7 +1497,7 @@ function extractDiff(text) {
 }
 
 // ============================================================
-// v7.3 状态块格式校验（哥哥需求：格式不对 → 看板娘弹气泡+重新生成；对才更新状态/记忆）
+// v7.3 状态块格式校验（用户需求：格式不对 → 看板娘弹气泡+重新生成；对才更新状态/记忆）
 // ============================================================
 /** 校验一条 AI 消息的状态块格式。
  *  @returns {null|{ok:true}} 通过 或 {ok:false, reason, detail, hasBlock}
@@ -1522,7 +1522,7 @@ function validateStateBlock(mesText) {
             return { ok: false, reason: 'chain-leak', detail: '思维链侧漏：思考内容（意图解析等）漏进了正文，没包在 <think> 标签内' };
         }
     }
-    // v7.4.7：完全没有代码围栏 → 报 no-block（协议要求每轮必须输出三个 JSON 块；LLM 偶发只写正文——哥哥实测）
+    // v7.4.7：完全没有代码围栏 → 报 no-block（协议要求每轮必须输出三个 JSON 块；LLM 偶发只写正文——用户实测）
     // 开场白（first_mes）由调用方 hasUserBefore 跳过校验，这里不再放行
     if (!/```/.test(text)) return { ok: false, reason: 'no-block', detail: 'LLM 只输出了正文，没有输出 ```json 状态块（协议要求每轮必须有）' };
     // 有围栏但没有 json 状态块
@@ -1583,13 +1583,13 @@ function validateStateBlock(mesText) {
     }
     if (badPaths.length) return { ok: false, reason: 'bad-path', detail: `路径格式非法: ${badPaths.slice(0, 3).join(', ')}（应为 模块.字段 点号链）` };
     // v7.4.8：add 初始化完整性检查——LLM 初始化新角色时偶发偷懒（只写 name/gender 两个字段就完事）。
-    // 哥哥：初始角色用和更新角色不一样的检查，方便逮偷懒。核心字段缺了 → 报 init-incomplete
-    // v7.4.9：升级到子字段级——光有 appearance 键但内容是空对象/只塞1个字段也算偷懒（哥哥实测：身材外貌没检查到位）
+    // 用户：初始角色用和更新角色不一样的检查，方便逮偷懒。核心字段缺了 → 报 init-incomplete
+    // v7.4.9：升级到子字段级——光有 appearance 键但内容是空对象/只塞1个字段也算偷懒（用户实测：身材外貌没检查到位）
     if (diff.add && typeof diff.add === 'object') {
         // 新角色初始化 = add 键值是「完整角色对象」（非点号路径、非数组），且该角色当前不在世界状态里
         // v7.5.4：要求字段按「开启的模块」过滤——关掉的模块 LLM 不输出，检查也不该要
         const INIT_MOD_MAP = { appearance: 'appearance', outfit: 'outfit', affections: 'multi_affection', taming: 'taming' };
-        // v7.5.9：开启的 npc 目标自定义模块也进初始化要求——开了就要初始化，关了不查（哥哥「包括用户自定义的模块」）
+        // v7.5.9：开启的 npc 目标自定义模块也进初始化要求——开了就要初始化，关了不查（用户「包括用户自定义的模块」）
         const cmIds = (settings.customModules || []).filter(cm => cm.target === 'npc' && cm.on !== false).map(cm => cm.id);
         const INIT_REQUIRED = ['name', 'gender', 'age', 'race', 'appearance', 'outfit', 'affections', 'taming']
             .filter(f => {
@@ -1597,7 +1597,7 @@ function validateStateBlock(mesText) {
                 return !mk || isModuleOn(mk);
             })
             .concat(cmIds);
-        // 核心模块的子字段要求：appearance 外貌必须写全关键身材字段（哥哥点名身材外貌），affections 必须 4 项齐全
+        // 核心模块的子字段要求：appearance 外貌必须写全关键身材字段（用户点名身材外貌），affections 必须 4 项齐全
         // v7.5.4：子字段按组开关过滤——关掉的组（如私密/性欲）不检查
         const APPERANCE_KEY_FIELDS = ['hair', 'height', 'weight', 'build', 'skin', 'face', 'eyes', 'bust', 'waist', 'hips', 'legs', 'feet'].filter(f => fieldOn('appearance', f));
         const AFFECTION_FIELDS = ['family', 'friendship', 'love', 'lust'].filter(f => fieldOn('multi_affection', f));
@@ -1609,7 +1609,7 @@ function validateStateBlock(mesText) {
             const missing = INIT_REQUIRED.filter(f => !(f in val));
             // 子字段级：appearance 存在但内容偷懒（<3 个关键身材字段非空）→ 也算缺
             // 🚨 v7.5.8：必须加 isModuleOn 守卫——INIT_REQUIRED 过滤后 missing 不含 appearance，
-            // 旧守卫 !missing.includes('appearance') 恒 true → 模块没开也查子字段（哥哥实测「没开外貌身材还在检查」）
+            // 旧守卫 !missing.includes('appearance') 恒 true → 模块没开也查子字段（用户实测「没开外貌身材还在检查」）
             const app = val.appearance;
             if (isModuleOn('appearance') && app && typeof app === 'object' && !Array.isArray(app)) {
                 const filled = APPERANCE_KEY_FIELDS.filter(f => {
@@ -1650,8 +1650,8 @@ function checkStateBlockFormat(mesText) {
 // ============================================================
 // 2026-08-14：整份快照回退（方案A：回退 + 重放）——状态+记忆+隐藏楼层+chatMetadata 一起恢复
 let __wsSwipingMesId = null;   // v7.4.5：swipe 中的 mesId——标记该消息的新变体生成不播报「更新」（回退场景，播报误导）
-let __wsRegenerating = false;  // v7.4.5：regenerate 标记——删消息后紧接着的新生成不播报「更新」（哥哥：重新生成也播报更新，误导）
-// v7.4.5：哥哥拍板——点 > / 重新生成 = 直接回滚到生成前，不做重放/抵消的复杂戏码
+let __wsRegenerating = false;  // v7.4.5：regenerate 标记——删消息后紧接着的新生成不播报「更新」（用户：重新生成也播报更新，误导）
+// v7.4.5：用户拍板——点 > / 重新生成 = 直接回滚到生成前，不做重放/抵消的复杂戏码
 // 回滚后：新变体生成走 MESSAGE_RECEIVED 自然应用新 diff；纯切换变体（不生成）回滚到生成前即为正确状态
 async function onSwiped(mesId) {
     try {
@@ -1679,7 +1679,7 @@ async function onSwiped(mesId) {
         }
         if (rolledBack) {
             console.log(`[WorldState] ↺ swipe 回滚成功 mesId=${mesId}`);
-            // v7.4.5：弹可见气泡告诉哥哥回滚了（不说「更新」——回滚不是更新）
+            // v7.4.5：弹可见气泡告诉用户回滚了（不说「更新」——回滚不是更新）
             try { showTalkBubble('↺ 已回滚到消息生成前'); } catch (e) { }
             pushUpdateLog({ ts: Date.now(), who: '⚙️', action: '↺ 回滚', detail: `swipe 回滚到消息生成前` });
         } else {
@@ -1747,12 +1747,12 @@ async function restoreSnapshot(snap) {
 
 // v4.5：删除消息 → 回退状态（regenerate 场景：ST 删旧消息后重新生成，状态必须回退到生成前）
 // 2026-08-14：整份快照——chatLen 即被删消息的 index（ST: MESSAGE_DELETED 参数 = 删除后 chat.length）
-// v7.4.8：回滚逻辑与 onSwiped 对齐——哥哥实测「swipe 能清角色、regenerate 不清」。
+// v7.4.8：回滚逻辑与 onSwiped 对齐——用户实测「swipe 能清角色、regenerate 不清」。
 // 旧版兜底依赖 `curLast.id !== lastAiMesId`（ST 消息根本没 id 字段），且拿不到整份快照时可能静默跳过。
 // 现在：整份快照优先，msgSnapshots 无条件兜底（与 swipe 同一来源，swipe 能回滚说明快照在）。
 function onMessageDeleted(chatLen) {
     try {
-        // v7.4.5：regenerate 标记——删消息后紧跟的新生成要静默（哥哥：重新生成也播报更新，误导）
+        // v7.4.5：regenerate 标记——删消息后紧跟的新生成要静默（用户：重新生成也播报更新，误导）
         __wsRegenerating = true;
         setTimeout(() => { __wsRegenerating = false; }, 30000);   // 30s 窗后清除（防误吞后续正常消息）
         // 整份快照优先：chatLen = 被删消息 index（兜底 lastAiMesId——新卡第一轮 chatLen 可能对不上）
@@ -1780,7 +1780,7 @@ function onMessageDeleted(chatLen) {
                 pushUpdateLog({ ts: Date.now(), who: '⚙️', action: '↺ 回滚', detail: '重新生成/删除消息，状态回退到生成前' });
                 console.log('[WorldState] ↺ msgSnapshots 回退（regenerate）chatLen=' + chatLen);
             } else {
-                // v7.4.9：无快照 → 哥哥：首次对话直接清空不就行了。
+                // v7.4.9：无快照 → 用户：首次对话直接清空不就行了。
                 // 判断是否首次对话：被删消息之前没有任何 AI 消息写过状态块 → 整份状态清空重建（回到初始）
                 let isFirst = true;
                 try {
@@ -1847,7 +1847,7 @@ function loadUpdateLog() {
 
 /**
  * 悬浮球气泡播报：把状态变化变成一句句「谁 什么 +多少」的气泡，从悬浮球头顶弹出
- * 例：👩 江晚晴 好感+5 / 🌍 地点→客栈 / 🎒 获得 回气丹×2 / 🎉 新角色 柳如烟
+ * 例：👩 小美 好感+5 / 🌍 地点→客栈 / 🎒 获得 回气丹×2 / 🎉 新角色 小美
  */
 function announceChanges(changes) {
     if (!changes || !changes.length) return;
@@ -1889,7 +1889,7 @@ function announceChanges(changes) {
     const newGroups = [...groups.values()].filter(g => g.isNew);
     const normalGroups = [...groups.values()].filter(g => !g.isNew).sort((a, b) => b.lines.length - a.lines.length);
 
-    // 组装展示行：新角色永远第一（哥哥：不能看不见新角色）；组内超限折叠；总组数超限汇总
+    // 组装展示行：新角色永远第一（用户：不能看不见新角色）；组内超限折叠；总组数超限汇总
     const show = [];
     for (const g of newGroups) show.push(...g.lines);
     let budget = Math.max(0, maxGroups - newGroups.length);
@@ -1929,7 +1929,7 @@ function onMessageReceived(chatId) {
     // 2026-08-14：key 改用 chat 数组 index（ST 消息没有 .id 字段——原 lastMes.id 恒 undefined 导致快照从未生效）
     const mesId = (typeof chatId === 'number') ? chatId : chat.length - 1;
     // v7.4.5：swipe/regenerate 生成的新消息 → onSwiped/onMessageDeleted 已回滚到生成前，
-    // 这里直接应用新 diff 即为正确状态（无需再做回退抵消——哥哥：弄复杂了，直接回滚就行）
+    // 这里直接应用新 diff 即为正确状态（无需再做回退抵消——用户：弄复杂了，直接回滚就行）
     // v7.4.8：修复「新卡第一轮初始化角色后重新生成角色还在」——原 if(preGenState) 才存快照，
     // interceptor 没跑时 preGenState=null → 快照不存 → takeSnapshot 兜底用 applyDiff 后的 worldState（含角色）→ 回滚无效。
     // 现在无条件存「applyDiff 前」的 worldState（onMessageReceived 在 applyDiff 之前执行，天然就是生成前状态）
@@ -1984,7 +1984,7 @@ function onMessageReceived(chatId) {
     // v7.4.5：swipe/regenerate 生成的新消息 → 播报静默（回滚场景不喊「更新」）；状态照常应用
     const isSwipeGen = __wsSwipingMesId !== null && mesId === __wsSwipingMesId;
     const isRegen = __wsRegenerating;
-    // v7.5.7 诊断：哥哥报「设置界面开着时 LLM 输出完状态没更新」——打一条日志定位环节（校验/无变化/渲染）
+    // v7.5.7 诊断：用户报「设置界面开着时 LLM 输出完状态没更新」——打一条日志定位环节（校验/无变化/渲染）
     console.warn('[WorldState] 🔍 输出后诊断 | settingsOpen:', settingsOpen,
         '| 校验:', '通过',
         '| diff:', diff ? Object.keys(diff).length + '个操作' : 'null',
@@ -2046,7 +2046,7 @@ function onUserMessageReceived(idx) {
 
 function onChatChanged() {
     // v7.4.2：面板自愈——ST 保存角色卡（高级定义等）会 reloadCurrentChat 重绘页面，
-    // 可能把 body 里自定义 DOM（ws-panel/ws-toggle）清掉；检测到缺失就重建（哥哥实测：角色卡加句号保存后主面板不见）
+    // 可能把 body 里自定义 DOM（ws-panel/ws-toggle）清掉；检测到缺失就重建（用户实测：角色卡加句号保存后主面板不见）
     ensurePanelExists();
     loadState();
     loadUpdateLog();   // v4.5：切聊天加载该聊天的更新记录
@@ -2110,7 +2110,7 @@ function ensureState() {
 // ============================================================
 globalThis.statspanelInjectState = async function (chatArr) {
     ensureState();   // 关键：生成前确保状态已加载（新聊天第一轮也要注入）
-    // v7.4.4：确认 interceptor 被调用（哥哥实测回退不生效——怀疑 preGenState 从没设置，快照存不上）
+    // v7.4.4：确认 interceptor 被调用（用户实测回退不生效——怀疑 preGenState 从没设置，快照存不上）
     console.log('[WorldState] ⚙️ interceptor 已调用 | preGenState 前值:' + (preGenState ? '有' : 'null') + ' | worldState键数:' + (worldState ? Object.keys(worldState).length : 0));
     // 生成前快照（供 swipe 重新生成时回退状态）
     try { preGenState = JSON.parse(JSON.stringify(worldState)); } catch (e) { preGenState = null; }
@@ -2139,7 +2139,7 @@ globalThis.statspanelInjectState = async function (chatArr) {
     // ⚠️ v4.0.6：去掉"主角色未初始化"主动提示——开局可能无角色/角色随机生成，
     // 不预设任何角色，完全交给【初始化判定】（以状态 JSON 为准：出场角色不在 JSON 里就必须 add）
 
-    // ✍️ 正文字数（哥哥：注入任务调度——THINKING MODE 第 2 条动态插入）
+    // ✍️ 正文字数（用户：注入任务调度——THINKING MODE 第 2 条动态插入）
     const blRaw = (settings.appearance || {}).bodyLength;
     const blNum = blRaw === 'custom' ? Number((settings.appearance || {}).bodyLengthCustom) || 800 : (parseInt(blRaw, 10) || 800);
 
@@ -2172,7 +2172,7 @@ ${protocol}
         mes: inject,
     };
     chatArr.splice(targetIdx + 1, 0, note);   // 注入到用户最后一条消息【之后】（系统角色）
-    // v4.6 注入位置诊断（哥哥要求确认：是否每次都在用户最新消息底部）
+    // v4.6 注入位置诊断（用户要求确认：是否每次都在用户最新消息底部）
     try {
         const last = chatArr[chatArr.length - 1];
         const lastDesc = last ? (last.is_system ? '[system]' + (last.name || '') : last.is_user ? '[user]' : '[ai]' + (last.name || '')) : '空';
@@ -2238,8 +2238,8 @@ function buildProtocol() {
 
     // v4.7 去重：状态块输出纪律统一收进注入块末尾【输出纪律】，此处只保留操作说明（普通陈述，不占注意力标记）
     parts.push('Four operations: set=overwrite value / inc=increment (negative = decrease) / add=counter or object (full init of new NPC) / del=delete field or entity');
-    parts.push('- State block format is FIXED: the four operation keys are top-level siblings, each appearing exactly once; all paths use dot notation (npc_苏桃.affection); merge all fields of the same operation into one object');
-    parts.push('- Example: {"set":{"world.time":"傍晚","npc_苏桃.mood":"happy"},"inc":{"npc_苏桃.affection":3,"player.fatigue":5}}');
+    parts.push('- State block format is FIXED: the four operation keys are top-level siblings, each appearing exactly once; all paths use dot notation (npc_小美.affection); merge all fields of the same operation into one object');
+    parts.push('- Example: {"set":{"world.time":"傍晚","npc_小美.mood":"happy"},"inc":{"npc_小美.affection":3,"player.fatigue":5}}');
     parts.push('');
 
     // 动态更新流程（只含开启模块的步骤）
@@ -2276,7 +2276,7 @@ function buildProtocol() {
     }
     if (mods.player) {
         parts.push('【PLAYER RULES】' + (worldType.protocol || MODULES.player.protocol));
-        // v5.0.4：金钱实时增减强化（哥哥「钱是不是写死了」——初始值不是写死，但协议没说清，LLM 不更新就永远不动）
+        // v5.0.4：金钱实时增减强化（用户「钱是不是写死了」——初始值不是写死，但协议没说清，LLM 不更新就永远不动）
         const CURRENCY_FIELDS = [['money', '金钱'], ['gold', '金币/灵石'], ['silver', '银两'], ['credits', '信用点'], ['supplies', '物资']];
         const cur = CURRENCY_FIELDS.filter(([k]) => k in (worldType.player || {})).map(([k, lb]) => `${k}(${lb})`);
         if (cur.length) parts.push(`【MONEY RULES】${cur.join('、')} MUST change with the plot in real time: buy/consume/pay/loss/stolen → inc negative; gain/income/reward/found/trade-sell → inc positive. Values must strictly match the story; never stay frozen`);
@@ -2299,7 +2299,7 @@ function buildProtocol() {
         parts.push('【' + mod.name + '】' + filterProtocolByGroups(key, mod.protocol));
     }
 
-    // 玩家初始化规则（player 系模块开时）——v4.9：哥哥「初始还应该初始用户」
+    // 玩家初始化规则（player 系模块开时）——v4.9：用户「初始还应该初始用户」
     if (mods.player || mods.player_status || mods.inventory) {
         parts.push('');
         const pfields = Object.keys(worldType.player || WORLD_TYPES.generic.player).filter(k => !k.endsWith('_label')).map(k => 'player.' + k);
@@ -2348,7 +2348,7 @@ function buildProtocol() {
             if (groupOn('appearance', '身材')) Object.assign(exApp, { bust: '36D', hips: '蜜桃臀', legs: '细长美腿', feet: '玉足' });
             if (groupOn('appearance', '私密')) Object.assign(exApp, { nipples: '内陷乳头', pubic: '白虎', pussy: '粉嫩小穴' });
             const exAppStr = Object.entries(exApp).map(([k, v]) => `"${k}":"${v}"`).join(',');
-            let ex = `{"add":{"npc_周曼":{"name":"周曼","race":"人类","gender":"女","age":31,"affection":35,"mood":"calm","relationship":"陌生"`;
+            let ex = `{"add":{"npc_小美":{"name":"小美","race":"人类","gender":"女","age":31,"affection":35,"mood":"calm","relationship":"陌生"`;
             if (exAppStr) ex += `,"appearance":{${exAppStr}}`;
             if (mods.outfit) ex += `,"outfit":{"连衣裙":"on","丝袜":"on","内衣":"on"}`;
             if (mods.sex_exp) ex += `,"sex":{"virgin":false}`;
@@ -2404,10 +2404,10 @@ function buildProtocol() {
     // 🧠 记忆系统协议（v3：单条目 JSON 记忆库——由记忆管理专家每轮分析产出，扩展只做技术活）
     parts.push('');
     parts.push('【MEMORY SYSTEM】Memory library = structured memory of characters about {{user}} (JSON, saved by extension; separate MEMORY BLOCK every turn)');
-    parts.push('[IMPORTANT!] - for = the owner of the memory (who remembers this) — usually a character the Roleplay Expert is playing (e.g. 苏桃), ⚠️ NEVER write {{user}}/player name (阿咔咔丶)! The protagonist of the event ≠ memory owner: 苏桃 was groped → for:"苏桃"');
+    parts.push('[IMPORTANT!] - for = the owner of the memory (who remembers this) — usually a character the Roleplay Expert is playing (e.g. 小美), ⚠️ NEVER write {{user}}/player name (玩家名)! The protagonist of the event ≠ memory owner: 小美 was groped → for:"小美"');
     parts.push('- MEMORY MANAGER duty (EVERY turn): analyze whether anything worth remembering happened (important dialogue/promises/emotions/new knowledge/relationship changes); if yes → memory block {"memory":{"for":"角色名","json":{...FULL updated library...}}} (based on the injected current library: keep old content, only add/change/remove); if nothing → still output {"memory":{}} — never omit the memory block');
     parts.push('- 事件叙事 when 必须用当前世界状态的准确时间（状态栏 ⏳ 显示什么就写什么：如 "第3日 辰时"/"8月13日 周二 上午10:30"）；🈲禁止「某日清晨」「晨时」这类模糊时间！');
-    parts.push('- Example: {"memory":{"for":"苏桃","json":{"身份锚点":{"称呼":"桃桃","关系":"恋人","禁忌":[]},"事件叙事":[{"when":"8/13","what":"灯会告白","importance":5}],"情感纹理":{"基线":"和他在一起安心"},"知识图谱":{"喜好":"桂花糕"},"未完成":["陪她看烟火"]}}}');
+    parts.push('- Example: {"memory":{"for":"小美","json":{"身份锚点":{"称呼":"桃桃","关系":"恋人","禁忌":[]},"事件叙事":[{"when":"8/13","what":"灯会告白","importance":5}],"情感纹理":{"基线":"和他在一起安心"},"知识图谱":{"喜好":"桂花糕"},"未完成":["陪她看烟火"]}}}');
     parts.push(`- Memory capacity limit: ${getMemCap()} chars (excluding JSON syntax); if over, trim yourself (drop lowest importance first)`);
     parts.push('- If the user directly says 「记住xxx」 the extension already recorded it — do NOT write it again');
     const memErr = getLastMemError();
@@ -2417,7 +2417,7 @@ function buildProtocol() {
             : '[NOTICE] Last memory write FAILED: over capacity limit (old memory kept) — trim memory.json and rewrite');
     }
 
-    // 🧠 上下文总结专家协议（v3 总结：哥哥拍板——总结块每轮必输出防出错；小总结20轮+隐藏；小总结20次后大总结压缩）
+    // 🧠 上下文总结专家协议（v3 总结：用户拍板——总结块每轮必输出防出错；小总结20轮+隐藏；小总结20次后大总结压缩）
     parts.push('');
     parts.push('【CONTEXT SUMMARY EXPERT】Context Summary Expert — alongside Code Expert & Memory Manager');
     parts.push('- SUMMARY BLOCK: the 3rd JSON block after state & memory blocks — output EVERY turn, but DEFAULT EMPTY: {"summary":{}} (do NOT write content every turn — that wastes tokens!)');
@@ -2535,7 +2535,7 @@ const __wsSavedCardScrolls = new Map();   // cardId -> scrollTop
 let __wsMemViewScroll = 0;                // v7.5.10：设置-记忆Tab视图滚动（#ws-mem-view 重建后恢复）
 
 function renderPanel() {
-    // M4.7：记录滚动位置，渲染后恢复（折叠/展开不再置顶——哥哥：东西多又要滑下去很头疼）
+    // M4.7：记录滚动位置，渲染后恢复（折叠/展开不再置顶——用户：东西多又要滑下去很头疼）
     // ⚠️ M4.7.1 修复：不能存元素引用（innerHTML 重建后旧元素销毁 isConnected=false 恢复被跳过）——存值+渲染后按选择器重查
     let savedScroll = null;      // 主面板滚动值
     const savedCardScrolls = []; // 独立卡 [id, scrollTop]
@@ -2595,7 +2595,7 @@ function renderPanel() {
                 d.dataset.wsMemBound = '1';
                 d.addEventListener('toggle', () => {
                     try {
-                        // v7.5.14：优先用 data-mem-key（精确 charName）——文本解析会被 ⭐ 前缀/格式变化搞漂移（哥哥实测：点开记忆点其他又自己关）
+                        // v7.5.14：优先用 data-mem-key（精确 charName）——文本解析会被 ⭐ 前缀/格式变化搞漂移（用户实测：点开记忆点其他又自己关）
                         const name = d.dataset.memKey || (() => {
                             const card = d.closest('.ws-npc-card, .ws-npc');
                             const nameEl = card?.querySelector('.ws-npc-name');
@@ -2758,7 +2758,7 @@ function renderPanelInner() {
         html += '</div>';
         panel.innerHTML = html;
         // v5.7：设置界面打开时独立卡片也照常渲染——否则卡片交互（折叠/收回/齿轮）调 renderPanel
-        // 走设置分支不重渲卡片 → 点了没反应（哥哥实测「只能拖动，无法收回和点击模块展开」）
+        // 走设置分支不重渲卡片 → 点了没反应（用户实测「只能拖动，无法收回和点击模块展开」）
         renderDetachedCards(enabledModules());
         bindSettingsEvents();
         return;
@@ -2947,7 +2947,7 @@ function raceTamingParts(race) {
     return { ears, tail };
 }
 
-/** v4.11 性别 → 调教部位判定（哥哥实报：男角色调教里还是小穴/阴蒂——字段写死女性向的 bug）
+/** v4.11 性别 → 调教部位判定（用户实报：男角色调教里还是小穴/阴蒂——字段写死女性向的 bug）
  * 女性专属：breasts/clit/pussy/urethra；男性专属：cock/glans/balls/prostate；扶她/双性：全显示 */
 const FEMALE_TAMING_KEYS = ['breasts', 'clit', 'pussy', 'urethra'];
 const MALE_TAMING_KEYS = ['cock', 'glans', 'balls', 'prostate'];
@@ -3020,7 +3020,7 @@ function renderNpcModuleBlock(moduleKey, key, npc, colors, mods, forCard) {
                             const v = npc.appearance[k];
                             return v !== undefined && v !== '' && v !== '无';
                         });
-                        // v7.5.10：组开关开了就显示组（字段全空也显示空态）——聊天中途开组时让哥哥看到组已生效（原 !items.length continue 导致开了看不见）
+                        // v7.5.10：组开关开了就显示组（字段全空也显示空态）——聊天中途开组时让用户看到组已生效（原 !items.length continue 导致开了看不见）
                         const gkey2 = key + '.appearance.g.' + gname;
                         const gOpen = expandedSections[gkey2] !== false;
                         html += `<div class="ws-app-group"><div class="ws-app-group-head ws-ch" data-sec="${esc(gkey2)}" title="点击折叠/展开 ${gname}">${GROUP_ICONS[gname] || '📋'} ${esc(gname)} <span class="ws-app-count">${items.length}</span><span class="ws-app-arrow">${gOpen ? '▾' : '▸'}</span></div>`;
@@ -3227,7 +3227,7 @@ function renderNpcCard(key, npc, colors, mods, forCard) {
         if (mk === 'memory') return isModuleOn('memory');   // M4.4：记忆模块可开关（原无条件显示）
         const def = getModuleDef(mk);
         if (!def) return false;
-        // v7.5.15：自定义模块也要查 cm.on——原只查 target，关闭的自定义模块还显示在卡片上（哥哥「关了还渲染」隐患）
+        // v7.5.15：自定义模块也要查 cm.on——原只查 target，关闭的自定义模块还显示在卡片上（用户「关了还渲染」隐患）
         if (def.custom) return def.target === 'npc' && def.on !== false;
         return ['multi_affection', 'taming', 'appearance', 'outfit', 'equipment', 'physiology', 'effects', 'bondage', 'fluids', 'sex_exp', 'pregnancy', 'npc_inventory', 'bloodline'].includes(mk);
     });
@@ -3275,7 +3275,7 @@ function renderSettings() {
 
     // ===== Tab 1：外观（纯外观——M5.2 重新分组：非外观项移到 ⚙️ 常规） =====
     if (settingsTab === 'appearance') {
-        // v7.5.2：外观 tab 折叠区默认全折叠（哥哥钦定「所有都要初始折叠」；v5.0.2 的默认展开已撤销）
+        // v7.5.2：外观 tab 折叠区默认全折叠（用户钦定「所有都要初始折叠」；v5.0.2 的默认展开已撤销）
         ['apTheme', 'apBg', 'apText', 'apBars', 'apLayout'].forEach(k => { if (foldState[k] === undefined) foldState[k] = false; });
         const ap = settings.appearance || {};
         const gd = (k, d) => getDeep(ap, k) ?? d;
@@ -3302,7 +3302,7 @@ function renderSettings() {
         // 🖼️ 背景与面板
         let bgHtml = `<div class="ws-set-group"><span class="ws-set-label">面板背景</span><label class="ws-setbtn ws-upload-btn" style="cursor:pointer;flex:1;text-align:center">📁 选择图片<input type="file" id="ws-bg" accept="image/*" style="display:none"></label>${ap.bg ? `<button class="ws-setbtn" id="ws-bg-clear">✖</button>` : ''}</div>`;
         bgHtml += `<div class="ws-set-group"><span class="ws-set-label" title="主面板背景图的压暗程度：往左拉背景图更清晰，往右拉文字更易读">背景透明度</span><input type="range" id="ws-bg-opacity" min="0" max="100" step="1" value="${Math.round((ap.bgOpacity ?? 0.55) * 100)}" style="flex:1;accent-color:var(--ws-accent,#7c5cff)"><span id="ws-bg-opacity-val" style="width:42px;text-align:right;font-size:11px">${Math.round((ap.bgOpacity ?? 0.55) * 100)}%</span></div>`;
-        // v6.4：区域底色六拆分——各区域独立颜色+透明度（哥哥：全糊一个色不好看）
+        // v6.4：区域底色六拆分——各区域独立颜色+透明度（用户：全糊一个色不好看）
         const areaRow = (label, cKey, cDef, oKey, oDef) => `
 <div class="ws-set-group" style="align-items:center">
   <span class="ws-set-label" style="width:62px;flex-shrink:0">${label}</span>
@@ -3602,7 +3602,7 @@ function renderSettings() {
         html += `<div id="ws-mem-view" style="margin-top:8px;max-height:420px;overflow-y:auto">读取中...</div>`;
     }
 
-    // ===== Tab 5：更新记录（v4.5 哥哥需求：悬浮球播报一晃而过，设置里可查证） =====
+    // ===== Tab 5：更新记录（v4.5 用户需求：悬浮球播报一晃而过，设置里可查证） =====
     if (settingsTab === 'log') {
         html += `<div class="ws-set-label" style="margin-top:8px">📜 状态更新记录 <span style="font-size:11px;color:#8a85a8">（本聊天最近 ${UPDATE_LOG_MAX} 条，可查证）</span></div>`;
         if (!updateLog.length) {
@@ -4343,8 +4343,8 @@ function bindPanelEvents() {
 }
 
 /** v6.1.1：JS 里设置背景图必须用绝对路径（相对路径 = 相对页面 URL → 404 → 看板娘空白消失） */
-const TOGGLE_IDLE_URL = new URL('./assets/安琪待机.png', import.meta.url).href;
-const TOGGLE_RUN_URL = new URL('./assets/安琪跑步.png', import.meta.url).href;
+const TOGGLE_IDLE_URL = new URL('./assets/待机.png', import.meta.url).href;
+const TOGGLE_RUN_URL = new URL('./assets/跑步.png', import.meta.url).href;
 
 /** 待机帧动画（43帧，4列11行，行优先；实时读当前尺寸）——v6.1 支持与跑步动画互斥切换 */
 function startSpriteAnim(btn) {
@@ -4391,7 +4391,7 @@ function startRunAnim(btn) {
 // ============================================================
 // v6.1 看板娘交互：左键说话 / 右键菜单 / 游荡模式 / 面向屏幕中心
 // ============================================================
-/** 吐槽库（按连续点击次数分级：普通 → 吐槽 → 暴走）；{name} = ST 用户名（哥哥：不该写死「哥哥」） */
+/** 吐槽库（按连续点击次数分级：普通 → 吐槽 → 暴走）；{name} = ST 用户名（用户：不该写死「用户」） */
 const TOGGLE_TALKS = [
     { min: 1, max: 2, lines: ['嗯？叫我有事吗～', '怎么啦{name}～', '我在这里哦！', '盯——', '今天也要加油鸭～'] },
     { min: 3, max: 5, lines: ['别戳啦，再戳我要坏掉了…', '{name}是有多无聊啊喂', '手不酸吗？我都替你累', '再点我可要收费了哦', '戳戳戳，你是啄木鸟吗'] },
@@ -4440,7 +4440,7 @@ function toggleTalk() {
 /** v6.7：气泡跟随循环——看板娘游荡跑动时气泡贴着她走（rAF 每帧同步位置）
  *  M5.1 加固：跑动用 CSS transition（doWanderOnce left/top transition），部分浏览器 GPU 合成下
  *  getBoundingClientRect 读不到实时插值 → 同步看板娘的 transition 时长，气泡也平滑追目标位置
- *  v7.2 修正：给气泡设 transition = 每帧 rAF 重设 left → 气泡永远在追旧位置，滞后/飘动（哥哥实测）。
+ *  v7.2 修正：给气泡设 transition = 每帧 rAF 重设 left → 气泡永远在追旧位置，滞后/飘动（用户实测）。
  *  正确做法 = 气泡不设 transition，rAF 每帧直贴当前位置（60fps 天然平滑）。 */
 function attachBubbleFollow(bubble, toggle) {
     if (!bubble || !toggle) return;
@@ -4482,7 +4482,7 @@ function showTalkBubble(text) {
     }, 2600);
 }
 
-/** v7.3：格式错误气泡——看板娘弹红气泡告知 + 重新生成按钮（哥哥需求）。
+/** v7.3：格式错误气泡——看板娘弹红气泡告知 + 重新生成按钮（用户需求）。
  *  点击重新生成 → ST Generate('regenerate')（删最后一条AI消息重生成，快照回退自动恢复状态）。
  *  防重复：同一轮校验失败只弹一次（__wsLastFormatErr 记录本轮消息引用）。 */
 let __wsLastFormatErr = null;
@@ -4532,7 +4532,7 @@ function showFormatErrorBubble(err) {
         stopBubbleFollow();
         __wsLastFormatErr = null;
     };
-    // v7.4.1：报错气泡「一直存在」——不自动消失，等用户点按钮（哥哥：存在时间不够）
+    // v7.4.1：报错气泡「一直存在」——不自动消失，等用户点按钮（用户：存在时间不够）
     // 只有用户点 重新生成/忽略 才收；新格式错误出现时由 showFormatErrorBubble 开头统一清旧
 }
 
@@ -5418,7 +5418,7 @@ function hideAllStateBlocks() {
 
 // v7.5.3 流式输出即时隐藏：LLM 逐 token 输出状态块时（不完整 JSON），代码块会裸露在聊天里出戏——
 // ST 流式只改 DOM 不 emit MESSAGE_UPDATED，扩展收不到事件，必须用 MutationObserver 盯 DOM。
-// v7.5.5 重做（哥哥实测「疯狂闪烁」）：
+// v7.5.5 重做（用户实测「疯狂闪烁」）：
 //  ① display:none 会让消息高度随代码块显隐变化 → 滚动条跳动 → 对话框抖 → 改用 visibility:hidden（占位但不可见，零布局影响）
 //  ② debounce 80ms 期间代码块可见（token 快时一直闪）→ 改同步处理 addedNodes：新 pre 一插入立刻藏，无可见窗口
 //  ③ 宽松匹配：内容以 { 开头即藏（状态块协议强制以 { 开头）；生成结束 restoreAndRehideBlocks 恢复+严格重判，可逆无误藏
@@ -5475,12 +5475,12 @@ function setupCharManagerHider() {
             const popup = document.getElementById('character_popup');
             const navOpen = !!nav && !nav.classList.contains('closedDrawer');
             // v7.4.9 修复：ST 点叉(#character_cross)关闭高级定义只做 opacity 动画+display:none，从不 removeClass('open')——
-            // 旧判定 class.contains('open') 恒 true → 面板永远不恢复（哥哥实测：开高级定义再关，主面板消失必须刷新）
+            // 旧判定 class.contains('open') 恒 true → 面板永远不恢复（用户实测：开高级定义再关，主面板消失必须刷新）
             // 现在：class open 且 display 实际可见才算打开
             const popupOpen = !!popup && popup.classList.contains('open') && getComputedStyle(popup).display !== 'none';
             const open = navOpen || popupOpen;
             const panel = document.getElementById('ws-panel');
-            // v5.1.2：只藏主面板——悬浮球是看板娘，永远不藏（哥哥钦点）
+            // v5.1.2：只藏主面板——悬浮球是看板娘，永远不藏（用户钦点）
             if (panel) panel.style.display = open ? 'none' : '';
         };
         for (const id of ['right-nav-panel', 'character_popup']) {
@@ -5535,7 +5535,7 @@ function playClickSound(vol = 0.25, name = 'click') {
 
 /** v5.8.1：全局点击音效委托（主面板 + 独立卡片 + 看板娘）
  * ⚠️ 必须用捕获阶段（capture:true）：主面板按钮/折叠头 onclick 会立刻 renderPanel 重建
- * innerHTML → 点击元素被销毁 → 冒泡阶段中断到不了 document（哥哥实测只有看板娘响） */
+ * innerHTML → 点击元素被销毁 → 冒泡阶段中断到不了 document（用户实测只有看板娘响） */
 function setupClickSound() {
     if (window.__wsClickSoundBound) return;
     window.__wsClickSoundBound = true;
@@ -5548,7 +5548,7 @@ function setupClickSound() {
     }, true);
 }
 
-/** v6.5：看板娘 hover 解说——鼠标指着面板元素，她冒气泡评价/吐槽/说明（哥哥：面板功能没说明不有趣） */
+/** v6.5：看板娘 hover 解说——鼠标指着面板元素，她冒气泡评价/吐槽/说明（用户：面板功能没说明不有趣） */
 let __wsHoverEl = null, __wsHoverLast = 0;
 function setupToggleHoverTips() {
     if (window.__wsHoverTips) return;
@@ -5707,7 +5707,7 @@ function init() {
     setupToggleHoverTips();
     // v5.8：点击音效
     setupClickSound();
-    // v5.1：ST 角色管理弹窗打开时自动隐藏主面板+悬浮球（哥哥：角色管理界面被面板挡住）
+    // v5.1：ST 角色管理弹窗打开时自动隐藏主面板+悬浮球（用户：角色管理界面被面板挡住）
     setupCharManagerHider();
     // v4.10.4 静默 ST AutoComplete 空元素崩溃（ST 自身 bug：世界书编辑器重渲染后 getLayer()=null
     // 还读 getBoundingClientRect → Uncaught TypeError 刷屏×9。空守卫猴子补丁，元素没了就跳过）
@@ -5728,7 +5728,7 @@ function init() {
                     AC.prototype.updateFloatingPosition.__wsPatched = true;
                 }
                 // M3.2 补丁：updatePosition 顶层吞异常——getCursorPosition 里
-                // observe(textarea.parentElement) 在编辑器重渲染后 parentElement=null → TypeError（哥哥 F12 报错）
+                // observe(textarea.parentElement) 在编辑器重渲染后 parentElement=null → TypeError（用户 F12 报错）
                 if (!AC.prototype.updatePosition.__wsPatched) {
                     const orig1 = AC.prototype.updatePosition;
                     AC.prototype.updatePosition = function (...args) {
@@ -5740,7 +5740,7 @@ function init() {
             }
         } catch (e) { console.warn('[WorldState] AutoComplete 补丁失败（无害）:', e); }
     })();
-    // 启动自检：打印扩展加载状态（哥哥排查用）
+    // 启动自检：打印扩展加载状态（用户排查用）
     try {
         let lsOk = true;
         try { localStorage.setItem('__ws_test', '1'); localStorage.removeItem('__ws_test'); } catch (e) { lsOk = false; }
