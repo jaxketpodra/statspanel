@@ -2283,15 +2283,40 @@ function buildProtocol() {
         parts.push('');
         parts.push('[IMPORTANT!!]【CHARACTER INIT】Criterion = the 【CURRENT WORLD STATE】 JSON above: any character appearing this turn (every character the Roleplay Expert is playing, plus random newcomers) NOT in the JSON → the STATE BLOCK of this turn MUST add full initialization; already in JSON → only inc/set updates; pure environment/narration opening with no characters → no init needed');
         parts.push('- 初始化字段：name/race/gender/age/affection/mood/relationship'
-            + (mods.appearance ? '+appearance 外貌身材(发型/罩杯/玉足/小穴等，按人设填) ' : '')
+            + (mods.appearance ? '+appearance 外貌身材(' + (() => {
+                const segs = [];
+                if (groupOn('appearance', '外貌')) segs.push('发型/身高/肤色/脸型');
+                if (groupOn('appearance', '身材')) segs.push('罩杯/腰臀/腿型');
+                if (groupOn('appearance', '私密')) segs.push('乳头/小穴/体毛');
+                return segs.join('、') || '按人设填';
+            })() + ') ' : '')
             + (mods.taming ? '+taming 调教各部位(兽娘才有ears/tail，人类没有) ' : '')
             + (mods.outfit ? '+outfit 服装按穿着 ' : '')
             + (mods.multi_affection ? '+affections 多维好感 ' : '')
             + (mods.sex_exp ? '+sex 性经验 ' : '')
             + (mods.npc_inventory ? '+inventory 随身物品' : ''));
-        parts.push('- 初始值符合角色设定：人妻/寡妇/熟女不是处女，调教/开发度按经历（不要无脑全0）；兽娘/有尾巴种族 taming.tail>0；初次见面好感30~50');
+        // v7.5.4：初始值规则按开启模块拼装——关掉的模块不注入相关要求
+        const initFit = [];
+        if (mods.sex_exp) initFit.push('人妻/寡妇/熟女不是处女');
+        if (mods.taming) initFit.push('调教/开发度按经历（不要无脑全0）；兽娘/有尾巴种族 taming.tail>0');
+        initFit.push('初次见面好感30~50');
+        parts.push('- 初始值符合角色设定：' + initFit.join('；'));
         parts.push('- 角色名：卡内未给出名字的角色（如「小师妹」）→ 自创一个名字并【全程固定】使用（npc_<名>、记忆 for 都用它）；严禁同一角色中途改名/换名/用别名，否则记忆会分裂！');
-        parts.push('- 示例：{"add":{"npc_周曼":{"name":"周曼","race":"人类","gender":"女","age":31,"affection":35,"mood":"calm","relationship":"陌生","appearance":{"hair":"乌黑长发","eyes":"桃花眼","bust":"36D","hips":"蜜桃臀","legs":"细长美腿","feet":"玉足","nipples":"内陷乳头","pubic":"白虎","pussy":"粉嫩小穴"},"outfit":{"连衣裙":"on","丝袜":"on","内衣":"on"},"sex":{"virgin":false},"taming":{"breasts":3,"pussy":3}}}}');
+        // v7.5.4：示例按模块/组开关动态拼——关掉的模块/组（私密等）不出现在示例里，避免教 LLM 输出
+        {
+            const exApp = {};
+            if (groupOn('appearance', '外貌')) Object.assign(exApp, { hair: '乌黑长发', eyes: '桃花眼' });
+            if (groupOn('appearance', '身材')) Object.assign(exApp, { bust: '36D', hips: '蜜桃臀', legs: '细长美腿', feet: '玉足' });
+            if (groupOn('appearance', '私密')) Object.assign(exApp, { nipples: '内陷乳头', pubic: '白虎', pussy: '粉嫩小穴' });
+            const exAppStr = Object.entries(exApp).map(([k, v]) => `"${k}":"${v}"`).join(',');
+            let ex = `{"add":{"npc_周曼":{"name":"周曼","race":"人类","gender":"女","age":31,"affection":35,"mood":"calm","relationship":"陌生"`;
+            if (exAppStr) ex += `,"appearance":{${exAppStr}}`;
+            if (mods.outfit) ex += `,"outfit":{"连衣裙":"on","丝袜":"on","内衣":"on"}`;
+            if (mods.sex_exp) ex += `,"sex":{"virgin":false}`;
+            if (mods.taming) ex += `,"taming":{"breasts":3,"pussy":3}`;
+            ex += '}}';
+            parts.push('- 示例：' + ex);
+        }
         parts.push('- 通用格式：{"add":{"npc_<角色名>":{"name":"<角色名>","gender":"女","affection":50,"mood":"calm"}}}（<角色名> 换成实际出场角色名）');
     }
 
