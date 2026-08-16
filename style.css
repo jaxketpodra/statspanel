@@ -278,6 +278,7 @@
 
 /* 设置界面 */
 .ws-settings { display: flex; flex-direction: column; gap: 8px; }
+.ws-set-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ws-set-group { display: flex; align-items: center; gap: 8px; }
 .ws-set-label {
     font-weight: 600; color: #cfc6ff; font-size: 12px;

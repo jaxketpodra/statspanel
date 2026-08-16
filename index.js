@@ -179,6 +179,7 @@ const DEFAULT_SETTINGS = {
         reputation: false,      // 声望
         currency: false,        // 货币细分
         multi_affection: false, // 多维好感
+        appearance: false,      // 外貌身材（含私密字段，NSFW 默认关）
         taming: false,          // 调教
         outfit: false,          // 服装
         equipment: false,       // 装备
@@ -3210,7 +3211,7 @@ function renderSettings() {
 
     // ===== Tab 2：常规（M5.2 重新分组——基础/正文字数/音效/播报从外观移出） =====
     if (settingsTab === 'general') {
-        ['apSound', 'apAnnounce'].forEach(k => { if (foldState[k] === undefined) foldState[k] = true; });
+        ['apSound', 'apAnnounce'].forEach(k => { if (foldState[k] === undefined) foldState[k] = false; });
         const ap = settings.appearance || {};
         const gd = (k, d) => getDeep(ap, k) ?? d;
         const colorRow = (key, label, def) => `<div class="ws-set-group"><span class="ws-set-label">${label}</span><input type="color" class="ws-ap-ctl" data-ap="${key}" value="${esc(gd(key, def))}" style="width:34px;height:24px;padding:0;border:none;background:none;cursor:pointer"><span class="ws-ap-val" data-for="${key}" style="font-size:11px;color:#8a85a8">${esc(gd(key, def))}</span><button class="ws-setbtn ws-ap-reset" data-ap="${key}" title="恢复默认">↺</button></div>`;
@@ -3220,10 +3221,12 @@ function renderSettings() {
         };
         const fold = (id, icon, title, inner) => `<div class="ws-fold"><div class="ws-fold-head" data-fold="${id}">${icon} ${title}<span class="ws-fold-arrow">${foldState[id] ? '▾' : '▸'}</span></div>${foldState[id] ? `<div class="ws-fold-body">${inner}</div>` : ''}</div>`;
 
-        // 🌍 基础
-        let baseHtml = `<div class="ws-set-group"><div class="ws-set-label">世界类型</div><select id="ws-worldtype">`;
+        // 🌍 基础（网格横排：世界类型 | 玩家性别 / 格式校验）
+        let baseHtml = `<div class="ws-set-grid">`;
+        baseHtml += `<div class="ws-set-group"><div class="ws-set-label">世界类型</div><select id="ws-worldtype">`;
         for (const [k, v] of Object.entries(WORLD_TYPES)) baseHtml += `<option value="${k}" ${settings.worldType === k ? 'selected' : ''}>${v.name}</option>`;
-        baseHtml += `</select></div><div class="ws-set-group"><div class="ws-set-label">玩家性别</div><select id="ws-gender">`;
+        baseHtml += `</select></div>`;
+        baseHtml += `<div class="ws-set-group"><div class="ws-set-label">玩家性别</div><select id="ws-gender">`;
         baseHtml += `<option value="auto" ${settings.playerGender === 'auto' ? 'selected' : ''}>自动（按角色卡推断）</option><option value="male" ${settings.playerGender === 'male' ? 'selected' : ''}>男</option><option value="female" ${settings.playerGender === 'female' ? 'selected' : ''}>女</option>`;
         baseHtml += `</select><div style="font-size:10px;color:#8a85a8;width:100%">影响剧情称呼与身体部位。没设置时面板会显示「⚧ 性别未设置」——选一个避免 LLM 猜错～</div></div>`;
         // v7.3：状态块格式校验开关
@@ -3231,6 +3234,7 @@ function renderSettings() {
         baseHtml += `<div class="ws-set-group"><div class="ws-set-label">状态块格式校验</div><select id="ws-formatcheck">`;
         baseHtml += `<option value="strict" ${fcMode === 'strict' ? 'selected' : ''}>严格（全查：JSON/操作键/数字/路径）</option><option value="loose" ${fcMode === 'loose' ? 'selected' : ''}>宽松（只查有无状态块）</option><option value="off" ${fcMode === 'off' ? 'selected' : ''}>关闭</option>`;
         baseHtml += `</select><div style="font-size:10px;color:#8a85a8;width:100%">格式不对时看板娘弹气泡+重新生成按钮，状态/记忆不更新</div></div>`;
+        baseHtml += `</div>`;
         html += `<div class="ws-set-label" style="margin-top:8px">🌍 基础</div>` + baseHtml;
 
         // ✍️ 正文字数
