@@ -1600,17 +1600,19 @@ function validateStateBlock(mesText) {
             if (worldState[key] && typeof worldState[key] === 'object') continue;  // 已有角色 → 是更新不是初始化
             const missing = INIT_REQUIRED.filter(f => !(f in val));
             // 子字段级：appearance 存在但内容偷懒（<3 个关键身材字段非空）→ 也算缺
+            // 🚨 v7.5.8：必须加 isModuleOn 守卫——INIT_REQUIRED 过滤后 missing 不含 appearance，
+            // 旧守卫 !missing.includes('appearance') 恒 true → 模块没开也查子字段（哥哥实测「没开外貌身材还在检查」）
             const app = val.appearance;
-            if (!missing.includes('appearance') && app && typeof app === 'object' && !Array.isArray(app)) {
+            if (isModuleOn('appearance') && app && typeof app === 'object' && !Array.isArray(app)) {
                 const filled = APPERANCE_KEY_FIELDS.filter(f => {
                     const v = app[f];
                     return v !== undefined && v !== null && v !== '' && (typeof v !== 'object' || Object.keys(v).length > 0);
                 }).length;
                 if (APPERANCE_KEY_FIELDS.length >= 3 && filled < 3) missing.push('appearance(身材外貌只写了' + filled + '项，至少要有头发/身高/眼睛/身材等' + APPERANCE_KEY_FIELDS.slice(0, 6).join('/') + ')');
             }
-            // affections 存在但内容偷懒（缺 4 项中的）→ 也算缺
+            // affections 存在但内容偷懒（缺 4 项中的）→ 也算缺（模块开才查，同理 v7.5.8）
             const aff = val.affections;
-            if (!missing.includes('affections') && aff && typeof aff === 'object' && !Array.isArray(aff)) {
+            if (isModuleOn('multi_affection') && aff && typeof aff === 'object' && !Array.isArray(aff)) {
                 const missingAff = AFFECTION_FIELDS.filter(f => typeof aff[f] !== 'number');
                 if (missingAff.length) missing.push('affections(缺' + missingAff.join('/') + ')');
             }
