@@ -2016,7 +2016,7 @@ function onChatChanged() {
     lastAiMesId = null;
     clearLastHiddenByMes();
     renderPanel();
-    setTimeout(hideAllStateBlocks, 400);   // 历史消息里的状态块也隐藏
+    setTimeout(restoreAndRehideBlocks, 400);   // 历史消息里的状态块也隐藏（恢复+严格重判，v7.5.3）
 }
 
 /** v7.4.2：面板自愈——ws-panel / ws-toggle 被 ST 重绘清掉时重建（initUI 只跑一次，必须补建）
@@ -5324,6 +5324,37 @@ function hideAllStateBlocks() {
     } catch (e) { }
 }
 
+// v7.5.3 流式输出即时隐藏：LLM 逐 token 输出状态块时（不完整 JSON），代码块会裸露在聊天里出戏——
+// ST 流式只改 DOM 不 emit MESSAGE_UPDATED，扩展收不到事件，必须用 MutationObserver 盯 DOM。
+// 宽松匹配：内容以 { 开头即藏（状态块协议强制以 { 开头）；生成结束 restoreAndRehideBlocks 恢复+严格重判，可逆无误藏
+function setupStreamingBlockHider() {
+    if (window.__wsBlockHider) return;
+    const chatEl = document.getElementById('chat');
+    if (!chatEl) return;
+    window.__wsBlockHider = true;
+    let timer = null;
+    const scan = () => {
+        timer = null;
+        try {
+            chatEl.querySelectorAll('pre').forEach(pre => {
+                const txt = (pre.textContent || '').trim();
+                if (txt.startsWith('{')) pre.style.display = 'none';
+            });
+        } catch (e) { }
+    };
+    new MutationObserver(() => {
+        if (timer) return;
+        timer = setTimeout(scan, 80);   // token 风暴合并
+    }).observe(chatEl, { childList: true, subtree: true });
+}
+/** 生成结束：恢复所有 pre 显示（放走流式宽松误藏的剧情代码块），再按严格规则重藏状态块 */
+function restoreAndRehideBlocks() {
+    try {
+        document.querySelectorAll('#chat .mes pre').forEach(pre => { pre.style.display = ''; });
+        hideAllStateBlocks();
+    } catch (e) { }
+}
+
 /** v5.1.1：ST 遮挡守卫——角色管理右侧抽屉(#right-nav-panel，closedDrawer↔openDrawer class 切换)
  * + 高级定义弹窗(#character_popup，.open+display:flex)。任一打开 → 隐藏主面板+悬浮球；全关 → 恢复。 */
 function setupCharManagerHider() {
@@ -5645,6 +5676,9 @@ function init() {
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
     eventSource.on(event_types.MESSAGE_DELETED, onMessageDeleted);   // v4.5：删消息→回退状态（regenerate）
     eventSource.on(event_types.MESSAGE_SWIPED, onSwiped);
+    // v7.5.3 流式状态块即时隐藏：生成结束恢复+严格重判（放走流式误藏、重藏状态块）
+    eventSource.on(event_types.GENERATION_ENDED, () => setTimeout(restoreAndRehideBlocks, 300));
+    setupStreamingBlockHider();
     // v7.1：ST 切换用户（用户设定管理）→ 同步玩家名/头像（原 bug：只注册了消息类事件，PERSONA_CHANGED 没监听 → 主界面还是老用户）
     eventSource.on(event_types.PERSONA_CHANGED, onPersonaChanged);
     // v7.4.2：面板自愈保险——MutationObserver 盯 body 子节点，ws-panel/ws-toggle 被 ST 重绘删掉就自动重建（角色卡保存后主面板消失实测）
