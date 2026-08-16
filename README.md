@@ -19,7 +19,7 @@ SillyTavern 角色扮演状态栏扩展 —— 为任意角色卡提供可视化
 2. 在「安装扩展程序」输入框粘贴：
 
 ```
-https://github.com/qq2277021350-bit/statspanel.git
+https://github.com/jaxketpodra/statspanel.git
 ```
 
 3. 点击 **安装** → **Ctrl+Shift+R 硬刷新** 页面
