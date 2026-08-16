@@ -1569,10 +1569,16 @@ function validateStateBlock(mesText) {
     // v7.4.9：升级到子字段级——光有 appearance 键但内容是空对象/只塞1个字段也算偷懒（哥哥实测：身材外貌没检查到位）
     if (diff.add && typeof diff.add === 'object') {
         // 新角色初始化 = add 键值是「完整角色对象」（非点号路径、非数组），且该角色当前不在世界状态里
-        const INIT_REQUIRED = ['name', 'gender', 'age', 'race', 'appearance', 'outfit', 'affections', 'taming'];
+        // v7.5.4：要求字段按「开启的模块」过滤——关掉的模块 LLM 不输出，检查也不该要
+        const INIT_MOD_MAP = { appearance: 'appearance', outfit: 'outfit', affections: 'multi_affection', taming: 'taming' };
+        const INIT_REQUIRED = ['name', 'gender', 'age', 'race', 'appearance', 'outfit', 'affections', 'taming'].filter(f => {
+            const mk = INIT_MOD_MAP[f];
+            return !mk || isModuleOn(mk);
+        });
         // 核心模块的子字段要求：appearance 外貌必须写全关键身材字段（哥哥点名身材外貌），affections 必须 4 项齐全
-        const APPERANCE_KEY_FIELDS = ['hair', 'height', 'weight', 'build', 'skin', 'face', 'eyes', 'bust', 'waist', 'hips', 'legs', 'feet'];
-        const AFFECTION_FIELDS = ['family', 'friendship', 'love', 'lust'];
+        // v7.5.4：子字段按组开关过滤——关掉的组（如私密/性欲）不检查
+        const APPERANCE_KEY_FIELDS = ['hair', 'height', 'weight', 'build', 'skin', 'face', 'eyes', 'bust', 'waist', 'hips', 'legs', 'feet'].filter(f => fieldOn('appearance', f));
+        const AFFECTION_FIELDS = ['family', 'friendship', 'love', 'lust'].filter(f => fieldOn('multi_affection', f));
         const missingList = [];
         for (const [key, val] of Object.entries(diff.add)) {
             if (!key.startsWith('npc_')) continue;
@@ -1586,7 +1592,7 @@ function validateStateBlock(mesText) {
                     const v = app[f];
                     return v !== undefined && v !== null && v !== '' && (typeof v !== 'object' || Object.keys(v).length > 0);
                 }).length;
-                if (filled < 3) missing.push('appearance(身材外貌只写了' + filled + '项，至少要有头发/身高/眼睛/身材等' + APPERANCE_KEY_FIELDS.slice(0, 6).join('/') + ')');
+                if (APPERANCE_KEY_FIELDS.length >= 3 && filled < 3) missing.push('appearance(身材外貌只写了' + filled + '项，至少要有头发/身高/眼睛/身材等' + APPERANCE_KEY_FIELDS.slice(0, 6).join('/') + ')');
             }
             // affections 存在但内容偷懒（缺 4 项中的）→ 也算缺
             const aff = val.affections;
@@ -3392,6 +3398,7 @@ function renderSettings() {
                     <div class="ws-mod-toggle-grid">`;
                 for (const [key, mod] of groupMods) {
                     const isCore = CORE_MODULES.includes(key);
+                    html += `<div class="ws-mod-item">`;
                     html += `<label class="ws-set-item" title="${esc(MODULE_DESCS[key] || '')}"><input type="checkbox" data-mod="${key}" ${settings.modules[key] !== false ? 'checked' : ''}> ${mod.icon} ${mod.name}${isCore ? ' <span class="ws-core">核心</span>' : ''}</label>`;
                     // v7.5 组级字段开关 chips（有分组的模块显示）
                     const gs = getGroups(key);
@@ -3403,6 +3410,7 @@ function renderSettings() {
                         }
                         html += `</div>`;
                     }
+                    html += `</div>`;
                 }
                 html += `</div></div>`;
             }

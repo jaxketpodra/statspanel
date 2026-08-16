@@ -937,9 +937,10 @@
 .ws-mod-toggle-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 1px 6px;
+    gap: 4px 8px;
     padding: 4px 8px;
 }
+.ws-mod-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ws-mod-toggle-grid .ws-set-item {
     font-size: 11.5px;
     padding: 3px 4px;
@@ -949,7 +950,7 @@
 }
 .ws-mod-toggle-grid .ws-core { display: none; }   /* 网格里太挤，隐藏核心角标 */
 /* v7.5 组级字段开关 chips */
-.ws-mod-groups { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 4px 4px 26px; }
+.ws-mod-groups { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 4px 2px; }
 .ws-mod-gchip {
     font-size: 10px; line-height: 1.4;
     padding: 1px 7px; border-radius: 8px; cursor: pointer;
