@@ -5425,7 +5425,18 @@ function setupStreamingBlockHider() {
                 for (const pre of pres) {
                     const txt = (pre.textContent || '').trim();
                     // v7.5.11：加 ws-streaming class（CSS 内容透明+压高+覆盖「⏳ 状态更新中…」），不再 visibility:hidden 留大空白
-                    if (txt.startsWith('{')) pre.classList.add('ws-streaming');
+                    if (txt.startsWith('{')) {
+                        pre.classList.add('ws-streaming');
+                        // v7.5.13：同一条消息内多个状态块（协议输出状态/记忆/总结三个 JSON 块）——
+                        // CSS 兄弟选择器在 ST 渲染结构下不可靠，直接 JS 内联隐藏后续块，只留第一个提示条
+                        const mesEl = pre.closest('.mes');
+                        if (mesEl) {
+                            const allStreaming = mesEl.querySelectorAll('pre.ws-streaming');
+                            if (allStreaming.length > 1) {
+                                for (let i = 1; i < allStreaming.length; i++) allStreaming[i].style.display = 'none';
+                            }
+                        }
+                    }
                 }
             }
         }

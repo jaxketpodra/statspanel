@@ -963,6 +963,13 @@ pre.ws-streaming {
     padding: 4px 10px !important;
     margin: 4px 0 !important;
 }
+/* v7.5.13：ST 代码高亮(hljs)会给 code 设 color 覆盖继承——必须直接作用 code 才压得住 */
+pre.ws-streaming code {
+    color: transparent !important;
+    font-size: 0 !important;
+    line-height: 0 !important;
+    background: transparent !important;
+}
 pre.ws-streaming::after {
     content: '⏳ 状态更新中…';
     position: absolute;
