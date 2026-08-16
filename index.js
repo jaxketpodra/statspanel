@@ -3278,19 +3278,19 @@ function renderSettings() {
         };
         const fold = (id, icon, title, inner) => `<div class="ws-fold"><div class="ws-fold-head" data-fold="${id}">${icon} ${title}<span class="ws-fold-arrow">${foldState[id] ? '▾' : '▸'}</span></div>${foldState[id] ? `<div class="ws-fold-body">${inner}</div>` : ''}</div>`;
 
-        // 🌍 基础（网格横排：世界类型 | 玩家性别 / 格式校验）
-        let baseHtml = `<div class="ws-set-grid">`;
-        baseHtml += `<div class="ws-set-group"><div class="ws-set-label">世界类型</div><select id="ws-worldtype">`;
+        // 🌍 基础（横排并排：世界类型 | 玩家性别 | 状态块格式校验，提示收进悬停 title 不占格子）
+        let baseHtml = `<div class="ws-set-row">`;
+        baseHtml += `<div class="ws-set-group ws-set-grow" title="自动=按角色卡描述/人格/场景关键词检测，或手动指定"><div class="ws-set-label">世界类型</div><select id="ws-worldtype">`;
         for (const [k, v] of Object.entries(WORLD_TYPES)) baseHtml += `<option value="${k}" ${settings.worldType === k ? 'selected' : ''}>${v.name}</option>`;
         baseHtml += `</select></div>`;
-        baseHtml += `<div class="ws-set-group"><div class="ws-set-label">玩家性别</div><select id="ws-gender">`;
+        baseHtml += `<div class="ws-set-group ws-set-grow" title="影响剧情称呼与身体部位；没设置时面板显示「⚧ 性别未设置」"><div class="ws-set-label">玩家性别</div><select id="ws-gender">`;
         baseHtml += `<option value="auto" ${settings.playerGender === 'auto' ? 'selected' : ''}>自动（按角色卡推断）</option><option value="male" ${settings.playerGender === 'male' ? 'selected' : ''}>男</option><option value="female" ${settings.playerGender === 'female' ? 'selected' : ''}>女</option>`;
-        baseHtml += `</select><div style="font-size:10px;color:#8a85a8;width:100%">影响剧情称呼与身体部位。没设置时面板会显示「⚧ 性别未设置」——选一个避免 LLM 猜错～</div></div>`;
+        baseHtml += `</select></div>`;
         // v7.3：状态块格式校验开关
         const fcMode = settings.formatCheck || 'strict';
-        baseHtml += `<div class="ws-set-group"><div class="ws-set-label">状态块格式校验</div><select id="ws-formatcheck">`;
-        baseHtml += `<option value="strict" ${fcMode === 'strict' ? 'selected' : ''}>严格（全查：JSON/操作键/数字/路径）</option><option value="loose" ${fcMode === 'loose' ? 'selected' : ''}>宽松（只查有无状态块）</option><option value="off" ${fcMode === 'off' ? 'selected' : ''}>关闭</option>`;
-        baseHtml += `</select><div style="font-size:10px;color:#8a85a8;width:100%">格式不对时看板娘弹气泡+重新生成按钮，状态/记忆不更新</div></div>`;
+        baseHtml += `<div class="ws-set-group ws-set-grow" title="格式不对时看板娘弹气泡+重新生成按钮，状态/记忆不更新"><div class="ws-set-label">状态块格式校验</div><select id="ws-formatcheck">`;
+        baseHtml += `<option value="strict" ${fcMode === 'strict' ? 'selected' : ''}>严格（全查）</option><option value="loose" ${fcMode === 'loose' ? 'selected' : ''}>宽松（只查有无状态块）</option><option value="off" ${fcMode === 'off' ? 'selected' : ''}>关闭</option>`;
+        baseHtml += `</select></div>`;
         baseHtml += `</div>`;
         html += `<div class="ws-set-label" style="margin-top:8px">🌍 基础</div>` + baseHtml;
 
@@ -3320,6 +3320,9 @@ function renderSettings() {
         annHtml += `<div class="ws-set-group"><span class="ws-set-label" title="鼠标指着面板的元素时，看板娘会冒气泡解说/吐槽（v6.5）">看板娘解说</span><input type="checkbox" class="ws-ap-ctl" data-ap="toggleTips" ${ap.toggleTips !== false ? 'checked' : ''} style="accent-color:var(--ws-accent,#7c5cff)"></div>`;
         annHtml += `<div style="font-size:11px;color:#8a85a8">🎉 新角色加入永远显示在第一条，不会被折叠</div>`;
         html += fold('apAnnounce', '📢', '播报', annHtml);
+
+        // 底部：一键还原常规设置（v7.5：基础/正文字数/音效/播报全部回默认，方便对比新版本效果）
+        html += `<button class="ws-setbtn" id="ws-gen-reset" style="margin-top:8px;width:100%;background:color-mix(in srgb, #ff6b6b 22%, transparent)">↺ 一键还原常规设置</button>`;
     }
 
     // ===== Tab 2：模块（三个折叠区：顺序/开关/字段） =====
@@ -3624,6 +3627,20 @@ function bindSettingsEvents() {
             if (e.target.closest('#ws-ap-reset-all')) {
                 // v5.0.3：一键还原所有外观设置（全清 appearance 对象，默认值由代码兜底）
                 settings.appearance = {};
+                saveSettings();
+                renderPanel();
+            }
+            if (e.target.closest('#ws-gen-reset')) {
+                // v7.5：一键还原常规设置（基础三项 + 正文字数/音效/播报回默认）
+                settings.worldType = 'auto';
+                settings.playerGender = 'auto';
+                settings.formatCheck = 'strict';
+                const ap = settings.appearance = settings.appearance || {};
+                for (const k of ['bodyLength', 'bodyLengthCustom', 'clickSound', 'clickSoundType', 'clickSoundVol', 'announceGroups', 'announcePerGroup', 'toggleTips']) {
+                    delete ap[k];   // 删自定义 → 代码默认值兜底
+                }
+                foldState.apSound = false;
+                foldState.apAnnounce = false;
                 saveSettings();
                 renderPanel();
             }
