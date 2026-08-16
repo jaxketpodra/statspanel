@@ -874,7 +874,8 @@ export function getCharacterMemoryHtml(charName) {
         const memOpen = (typeof window !== 'undefined' && window.__wsExpandedMem)
             ? window.__wsExpandedMem[charName] === true
             : false;
-        let html = `<details class="ws-mem-block" ${memOpen ? 'open' : ''}><summary class="ws-mem-summary">🧠 记忆 <span class="ws-mem-count">${sections.length ? sections.length + '层' : '空'}</span></summary><div class="ws-mem-body">`;
+        // v7.5.14：details 带 data-mem-key（精确的 charName）——toggle 记录/渲染读取 key 严格一致，杜绝文本前缀(⭐)导致的状态丢失
+        let html = `<details class="ws-mem-block" data-mem-key="${escHtml(charName)}" ${memOpen ? 'open' : ''}><summary class="ws-mem-summary">🧠 记忆 <span class="ws-mem-count">${sections.length ? sections.length + '层' : '空'}</span></summary><div class="ws-mem-body">`;
         if (jsonBroken) {
             html += `<div class="ws-mem-empty">（记忆数据格式异常——等记忆管理专家修复）</div>`;
         } else if (sections.length) {

@@ -2588,10 +2588,12 @@ function renderPanel() {
                 d.dataset.wsMemBound = '1';
                 d.addEventListener('toggle', () => {
                     try {
-                        // 与渲染读取 key 严格一致：用卡片上的 .ws-npc-name 文本（= npc.name，getCharacterMemoryHtml 的入参）
-                        const card = d.closest('.ws-npc-card, .ws-npc');
-                        const nameEl = card?.querySelector('.ws-npc-name');
-                        const name = nameEl?.textContent?.trim();
+                        // v7.5.14：优先用 data-mem-key（精确 charName）——文本解析会被 ⭐ 前缀/格式变化搞漂移（哥哥实测：点开记忆点其他又自己关）
+                        const name = d.dataset.memKey || (() => {
+                            const card = d.closest('.ws-npc-card, .ws-npc');
+                            const nameEl = card?.querySelector('.ws-npc-name');
+                            return nameEl?.textContent?.trim();
+                        })();
                         if (name) window.__wsExpandedMem[name] = d.open;
                     } catch (e) { }
                 });
