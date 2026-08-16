@@ -947,6 +947,18 @@
     text-overflow: ellipsis;
 }
 .ws-mod-toggle-grid .ws-core { display: none; }   /* 网格里太挤，隐藏核心角标 */
+/* v7.5 组级字段开关 chips */
+.ws-mod-groups { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 4px 4px 26px; }
+.ws-mod-gchip {
+    font-size: 10px; line-height: 1.4;
+    padding: 1px 7px; border-radius: 8px; cursor: pointer;
+    background: color-mix(in srgb, var(--ws-accent, #7c5cff) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ws-accent, #7c5cff) 35%, transparent);
+    color: #b8b2d6; transition: opacity .15s, background .15s;
+}
+.ws-mod-gchip:hover { background: color-mix(in srgb, var(--ws-accent, #7c5cff) 25%, transparent); }
+.ws-mod-gchip.off { opacity: .45; border-color: rgba(255, 107, 107, .45); color: #ff8a8a; }
+.ws-mod-gchip.off:hover { opacity: .8; }
 .ws-mod-order-item.ws-dragging { opacity: 0.5; border-color: var(--ws-accent, #7c5cff); }
 .ws-mod-drag { color: #8a85a8; cursor: grab; }
 /* v4.9.1 模块项 ☰ 拖动把手 */

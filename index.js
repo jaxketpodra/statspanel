@@ -165,6 +165,7 @@ const DEFAULT_SETTINGS = {
     worldType: 'auto',          // auto | xianxia | urban | apocalypse | fantasy | wuxia | scifi | palace | academy | modern | generic
     playerGender: 'auto',       // auto | male | female
     formatCheck: 'strict',      // v7.3 状态块格式校验：strict（全查）/ loose（只查有无状态块）/ off（关闭）
+    fieldGroups: { appearance: { '私密': false } },   // v7.5 组级字段开关：undefined=开，false=关；NSFW 组默认关
     modules: {
         world: true,            // 世界信息
         player: true,           // 玩家核心
@@ -236,8 +237,9 @@ const MODULES = {
     world: {
         name: '世界信息', icon: '🌍', on: true,
         fields: { time: '辰时', location: '未知', weather: '晴', season: '春', day: 1 },
-        protocol: 'world.* 世界：time 时辰 / location 地点 / weather 天气 / season 季节 / day 天数',
+        protocol: 'world.* 世界：【时间】time 时辰 / 【地点】location 地点 / 【天气】weather 天气 / 【季节】season 季节 / 【天数】day 天数',
         schema: { 'world.day': { type: 'int', min: 1 } },
+        groups: { '时间': ['time'], '地点': ['location'], '天气': ['weather'], '季节': ['season'], '天数': ['day'] },
     },
     player: {
         name: '玩家核心', icon: '🧙', on: true, type: 'worldType',
@@ -246,8 +248,9 @@ const MODULES = {
     player_status: {
         name: '玩家状态', icon: '⚡', on: true,
         fields: { stamina: 100, energy: 100, satiety: 100, fatigue: 0 },
-        protocol: 'player.* 玩家状态：stamina 体力 / energy 精力 / satiety 饱食 / fatigue 疲劳',
+        protocol: 'player.* 玩家状态：【体力】stamina(0-100) / 【精力】energy(0-100) / 【饱食】satiety(0-100) / 【疲劳】fatigue(0-100)',
         schema: { 'player.stamina': { type: 'int', min: 0, max: 100 }, 'player.energy': { type: 'int', min: 0, max: 100 }, 'player.satiety': { type: 'int', min: 0, max: 100 }, 'player.fatigue': { type: 'int', min: 0 } },
+        groups: { '体力': ['stamina'], '精力': ['energy'], '饱食': ['satiety'], '疲劳': ['fatigue'] },
     },
     inventory: {
         name: '背包', icon: '🎒', on: true, type: 'inventory',
@@ -289,14 +292,16 @@ const MODULES = {
     multi_affection: {
         name: '多维好感', icon: '💗', on: false,
         fields: { family: 0, friendship: 0, love: 0, lust: 0 },
-        protocol: 'npc_<名>.affections 多维好感(各0-100)：family 亲情 / friendship 友情 / love 爱情 / lust 性欲',
+        protocol: 'npc_<名>.affections 多维好感(各0-100)：【亲情】family / 【友情】friendship / 【爱情】love / 【性欲】lust',
         schema: { 'npc_*.affections.*': { type: 'int', min: 0, max: 100 } },
+        groups: { '亲情': ['family'], '友情': ['friendship'], '爱情': ['love'], '性欲': ['lust'] },
     },
     taming: {
         name: '调教', icon: '🔗', on: false,
         fields: { ears: 0, neck: 0, breasts: 0, nipples: 0, clit: 0, pussy: 0, cock: 0, glans: 0, balls: 0, prostate: 0, ass: 0, anus: 0, urethra: 0, hands: 0, feet: 0, tail: 0 },
-        protocol: 'npc_<名>.taming.* 调教等级(0-10)：通用 ears 耳朵 / neck 脖子 / nipples 乳头 / ass 臀 / anus 菊花 / hands 手 / feet 脚；女性 breasts 乳房 / clit 阴蒂 / pussy 小穴 / urethra 尿道；男性 cock 阴茎 / glans 龟头 / balls 睾丸 / prostate 前列腺；兽类 tail 尾巴；随剧情调教互动增减；⚠️ 按 gender 写对应性别部位：男性禁止写 breasts/clit/pussy/urethra（那是女性部位），女性禁止写 cock/glans/balls/prostate；人类/无兽耳种族没有 ears 和 tail（只有兽娘/猫娘/狐娘等有尾巴种族才有）',
+        protocol: 'npc_<名>.taming.* 调教等级(0-10)：【通用】ears 耳朵 / neck 脖子 / nipples 乳头 / ass 臀 / anus 菊花 / hands 手 / feet 脚 / tail 尾巴（兽类）；【女性】breasts 乳房 / clit 阴蒂 / pussy 小穴 / urethra 尿道；【男性】cock 阴茎 / glans 龟头 / balls 睾丸 / prostate 前列腺；随剧情调教互动增减；⚠️ 按 gender 写对应性别部位：男性禁止写女性部位，女性禁止写男性部位；人类/无兽耳种族没有 ears 和 tail（只有兽娘/猫娘/狐娘等有尾巴种族才有）',
         schema: { 'npc_*.taming.*': { type: 'int', min: 0, max: 10 } },
+        groups: { '通用': ['ears', 'neck', 'nipples', 'hands', 'feet', 'ass', 'anus', 'tail'], '女性': ['breasts', 'clit', 'pussy', 'urethra'], '男性': ['cock', 'glans', 'balls', 'prostate'] },
     },
     appearance: {
         name: '外貌身材', icon: '💃', on: true,
@@ -330,13 +335,15 @@ const MODULES = {
     bondage: {
         name: '束缚道具', icon: '⛓️', on: false,
         fields: { collar: 'off', gag: 'off', cuffs: 'off', chastity: 'off' },
-        protocol: 'npc_<名>.bondage.*：collar 项圈 / gag 口球 / cuffs 手铐 / chastity 贞操锁；值 on/off',
+        protocol: 'npc_<名>.bondage.* 束缚道具（值 on/off）：【项圈】collar / 【口球】gag / 【手铐】cuffs / 【贞操锁】chastity',
+        groups: { '项圈': ['collar'], '口球': ['gag'], '手铐': ['cuffs'], '贞操锁': ['chastity'] },
     },
     fluids: {
         name: '体液', icon: '💧', on: false,
         fields: { inside: 0, outside: 0, wetness: 0 },
-        protocol: 'npc_<名>.fluids：inside 体内 / outside 体外 / wetness 湿润度(0-10)',
+        protocol: 'npc_<名>.fluids：【体内】inside / 【体外】outside / 【湿润度】wetness(0-10)',
         schema: { 'npc_*.fluids.wetness': { type: 'int', min: 0, max: 10 }, 'npc_*.fluids.inside': { type: 'int', min: 0 } },
+        groups: { '体内': ['inside'], '体外': ['outside'], '湿润度': ['wetness'] },
     },
     sex_exp: {
         name: '性经验', icon: '🔥', on: false,
@@ -454,6 +461,7 @@ function loadSettings() {
             appearance: { ...(DEFAULT_SETTINGS.appearance || {}), ...(saved?.appearance || {}) },
             customFields: saved?.customFields || [],
             fieldOverrides: saved?.fieldOverrides || {},
+            fieldGroups: { ...(DEFAULT_SETTINGS.fieldGroups || {}), ...(saved?.fieldGroups || {}) },
             customModules: saved?.customModules || [],
             moduleOrder: saved?.moduleOrder || null,
         };
@@ -461,7 +469,7 @@ function loadSettings() {
         if (!saved) {
             IMG_DB.getState('settings').then(st => {
                 if (st && typeof st === 'object') {
-                    settings = { ...merged, ...st, modules: { ...merged.modules, ...(st.modules || {}) }, appearance: { ...(merged.appearance || {}), ...(st.appearance || {}) } };
+                    settings = { ...merged, ...st, modules: { ...merged.modules, ...(st.modules || {}) }, appearance: { ...(merged.appearance || {}), ...(st.appearance || {}) }, fieldGroups: { ...(merged.fieldGroups || {}), ...(st.fieldGroups || {}) } };
                     renderPanel();
                 }
             });
@@ -1160,6 +1168,46 @@ function isModuleOn(moduleKey) {
     if (MODULES[moduleKey]) return settings.modules[moduleKey] !== false;
     const cm = (settings.customModules || []).find(m => m.id === moduleKey);
     return cm ? cm.on !== false : false;
+}
+
+// v7.5 组级字段开关：模块内子项分组，组关 = 面板不显示 + 协议不注入；数据保留，重开即回
+function getGroups(mk) {
+    if (mk === 'appearance') return BUILTIN_FIELD_DEFS.appearance?.groups || null;
+    return getModuleDef(mk)?.groups || null;
+}
+function groupOn(mk, gname) {
+    const fg = settings.fieldGroups?.[mk];
+    if (!fg) return true;                 // 旧设置无配置 = 全开
+    return fg[gname] !== false;           // undefined = 开
+}
+function fieldOn(mk, fieldKey) {
+    const groups = getGroups(mk);
+    if (!groups) return true;
+    for (const [gname, keys] of Object.entries(groups)) {
+        if (keys.includes(fieldKey)) return groupOn(mk, gname);
+    }
+    return true;                          // 不属于任何组 = 常显
+}
+/** v7.5 协议按组过滤：protocol 文本里【组名】标记的段，组关的整段删除；无标记/未知组名保留 */
+function filterProtocolByGroups(mk, text) {
+    const groups = getGroups(mk);
+    if (!groups || !text) return text;
+    let out = '';
+    let pos = 0;
+    while (true) {
+        const start = text.indexOf('【', pos);
+        if (start === -1) { out += text.slice(pos); break; }
+        out += text.slice(pos, start);
+        const endB = text.indexOf('】', start);
+        if (endB === -1) { out += text.slice(start); break; }
+        const gname = text.slice(start + 1, endB);
+        const nextSeg = text.indexOf('【', endB + 1);
+        const segEnd = nextSeg === -1 ? text.length : nextSeg;
+        const known = Object.prototype.hasOwnProperty.call(groups, gname);
+        if (!known || groupOn(mk, gname)) out += text.slice(start, segEnd);
+        pos = segEnd;
+    }
+    return out;
 }
 
 /** 新自定义模块 id */
@@ -2165,7 +2213,7 @@ function buildProtocol() {
 
     // 各模块规则（按需注入）——参考资料性质，普通陈述不占注意力标记
     if (mods.world) {
-        parts.push('【WORLD RULES】' + MODULES.world.protocol);
+        parts.push('【WORLD RULES】' + filterProtocolByGroups('world', MODULES.world.protocol));
         // M4.8.1：day（日期/天数）+ time（时刻）分字段——横幅拼接显示，避免 time 含天数又与 day 徽章重复
         const TIME_FORMATS = {
             xianxia:   { day: '第N日（开局第1日，每天累加）',   time: '十二时辰（辰时/午时/戌时…）' },
@@ -2180,9 +2228,9 @@ function buildProtocol() {
             generic:   { day: 'N月N日（如 8月13日）',           time: '时段（上午/下午/晚上）' },
         };
         const tf = TIME_FORMATS[wt] || TIME_FORMATS.generic;
-        parts.push(`- day 精度：必须精确！用${tf.day}的格式；开局定下准确值，剧情过了一天 → day+1；禁止一直「某日」`);
-        parts.push(`- time 精度：必须精确！用${tf.time}的格式；对话出现时间线索（"都十点了"/"第二天"）→ 立即精确推进；🈲禁止长期停留在「清晨/傍晚」等模糊值`);
-        parts.push('- location 移动/场景切换时更新；weather/season 变化时更新');
+        if (groupOn('world', '天数')) parts.push(`- day 精度：必须精确！用${tf.day}的格式；开局定下准确值，剧情过了一天 → day+1；禁止一直「某日」`);
+        if (groupOn('world', '时间')) parts.push(`- time 精度：必须精确！用${tf.time}的格式；对话出现时间线索（"都十点了"/"第二天"）→ 立即精确推进；🈲禁止长期停留在「清晨/傍晚」等模糊值`);
+        if (groupOn('world', '地点') || groupOn('world', '天气') || groupOn('world', '季节')) parts.push('- location 移动/场景切换时更新；weather/season 变化时更新');
     }
     if (mods.player) {
         parts.push('【PLAYER RULES】' + (worldType.protocol || MODULES.player.protocol));
@@ -2191,7 +2239,7 @@ function buildProtocol() {
         const cur = CURRENCY_FIELDS.filter(([k]) => k in (worldType.player || {})).map(([k, lb]) => `${k}(${lb})`);
         if (cur.length) parts.push(`【MONEY RULES】${cur.join('、')} MUST change with the plot in real time: buy/consume/pay/loss/stolen → inc negative; gain/income/reward/found/trade-sell → inc positive. Values must strictly match the story; never stay frozen`);
     }
-    if (mods.player_status) parts.push('【PLAYER STATUS RULES】' + MODULES.player_status.protocol);
+    if (mods.player_status) parts.push('【PLAYER STATUS RULES】' + filterProtocolByGroups('player_status', MODULES.player_status.protocol));
     if (mods.inventory) parts.push('【INVENTORY RULES】' + MODULES.inventory.protocol);
     if (mods.npc_core) {
         parts.push('【CHARACTER RULES】' + MODULES.npc_core.protocol);
@@ -2206,14 +2254,18 @@ function buildProtocol() {
     // 其余开启模块
     for (const [key, mod] of Object.entries(MODULES)) {
         if (!mods[key] || !mod.protocol || ['world', 'player', 'player_status', 'inventory', 'npc_core', 'outfit'].includes(key)) continue;
-        parts.push('【' + mod.name + '】' + mod.protocol);
+        parts.push('【' + mod.name + '】' + filterProtocolByGroups(key, mod.protocol));
     }
 
     // 玩家初始化规则（player 系模块开时）——v4.9：哥哥「初始还应该初始用户」
     if (mods.player || mods.player_status || mods.inventory) {
         parts.push('');
         const pfields = Object.keys(worldType.player || WORLD_TYPES.generic.player).filter(k => !k.endsWith('_label')).map(k => 'player.' + k);
-        if (mods.player_status) pfields.push('player_status.stamina', 'player_status.satiety', 'player_status.fatigue');
+        if (mods.player_status) {
+            for (const k of ['stamina', 'energy', 'satiety', 'fatigue']) {
+                if (fieldOn('player_status', k)) pfields.push('player_status.' + k);
+            }
+        }
         parts.push('[IMPORTANT!!]【PLAYER INIT】Criterion = the 【CURRENT WORLD STATE】 JSON above: if there is NO player field → the STATE BLOCK of this turn MUST set full initialization of the player (fields: ' + pfields.join(' / ') + '), initial values fit the character card and opening plot (no blind all-0 or all-full); if player already exists → only inc/set updates');
         // v7.1.1：player.gender 强制规则——auto 时按剧情判定；玩家明确自称性别（「我是你姐姐/我是女的」）→ 必须同步 set player.gender
         // （实测翻车：玩家说「我是你姐姐」LLM 只改了 npc 的 relationship，忘了改玩家性别）
@@ -2636,13 +2688,13 @@ function renderPanelInner() {
     // 世界横幅（M4.8.1：day + time 拼接——修仙「第3日 辰时」/ 都市「8月13日 周二 上午10:30」）
     if (mods.world) {
         const tParts = [];
-        if (world.day) tParts.push(world.day);
-        if (world.time) tParts.push(world.time);
+        if (groupOn('world', '天数') && world.day) tParts.push(world.day);
+        if (groupOn('world', '时间') && world.time) tParts.push(world.time);
         html += `<div class="ws-worldbar">
             ${tParts.length ? `<span>⏳ ${esc(tParts.join(' '))}</span>` : ''}
-            ${world.location ? `<span>📍 ${esc(world.location)}</span>` : ''}
-            ${world.weather ? `<span>${esc(world.weather)}</span>` : ''}
-            ${world.season ? `<span>${esc(world.season)}</span>` : ''}
+            ${groupOn('world', '地点') && world.location ? `<span>📍 ${esc(world.location)}</span>` : ''}
+            ${groupOn('world', '天气') && world.weather ? `<span>${esc(world.weather)}</span>` : ''}
+            ${groupOn('world', '季节') && world.season ? `<span>${esc(world.season)}</span>` : ''}
         </div>`;
     }
 
@@ -2704,10 +2756,10 @@ function renderPanelInner() {
                 ${typeof player.realm_progress === 'number' ? barHtml('突破', player.realm_progress, 100, colors.progress) : ''}
                 ${typeof player.hp === 'number' ? barHtml(fieldLabel('hp'), player.hp, player.hp_max || 100, colors.hp) : ''}
                 ${typeof player.mp === 'number' ? barHtml(fieldLabel('mp'), player.mp, player.mp_max || 100, colors.mp) : ''}
-                ${typeof player.stamina === 'number' ? barHtml(fieldLabel('stamina'), player.stamina, 100, colors.hp) : ''}
-                ${typeof player.energy === 'number' ? barHtml(fieldLabel('energy'), player.energy, 100, colors.progress) : ''}
-                ${typeof player.satiety === 'number' ? barHtml(fieldLabel('satiety'), player.satiety, 100, colors.hp) : ''}
-                ${typeof player.fatigue === 'number' ? barHtml(fieldLabel('fatigue'), player.fatigue, 100, colors.mp) : ''}
+                ${typeof player.stamina === 'number' && fieldOn('player_status', 'stamina') ? barHtml(fieldLabel('stamina'), player.stamina, 100, colors.hp) : ''}
+                ${typeof player.energy === 'number' && fieldOn('player_status', 'energy') ? barHtml(fieldLabel('energy'), player.energy, 100, colors.progress) : ''}
+                ${typeof player.satiety === 'number' && fieldOn('player_status', 'satiety') ? barHtml(fieldLabel('satiety'), player.satiety, 100, colors.hp) : ''}
+                ${typeof player.fatigue === 'number' && fieldOn('player_status', 'fatigue') ? barHtml(fieldLabel('fatigue'), player.fatigue, 100, colors.mp) : ''}
                 ${typeof player.money === 'number' ? `<div class="ws-gold">💰 ${esc(player.money)}</div>` : ''}
                 ${typeof player.gold === 'number' ? `<div class="ws-gold">💰 ${esc(player.gold)}${player.gold_label ? ' ' + esc(player.gold_label) : ''}</div>` : ''}
                 ${typeof player.supplies === 'number' ? `<div class="ws-gold">📦 ${esc(player.supplies)}</div>` : ''}
@@ -2836,6 +2888,7 @@ function renderNpcModuleBlock(moduleKey, key, npc, colors, mods, forCard) {
             html += `<div class="ws-subsec">${secTitleHtml('affections', key, '💗', '多维好感', colors)}`;
             if (expandedSections[key + '.affections'] !== false) {
                 for (const f of defs) {
+                    if (!fieldOn('multi_affection', f.key)) continue;
                     if (f.key in npc.affections) html += renderFieldHtml(f, npc.affections[f.key], colors);
                 }
             }
@@ -2854,6 +2907,7 @@ function renderNpcModuleBlock(moduleKey, key, npc, colors, mods, forCard) {
                     if (f.key === 'tail' && !parts.tail) continue;
                     if (FEMALE_TAMING_KEYS.includes(f.key) && !gparts.showFemale) continue;
                     if (MALE_TAMING_KEYS.includes(f.key) && !gparts.showMale) continue;
+                    if (!fieldOn('taming', f.key)) continue;
                     if (f.key in npc.taming) html += renderFieldHtml(f, npc.taming[f.key], colors);
                 }
                 html += '</div>';
@@ -2872,6 +2926,7 @@ function renderNpcModuleBlock(moduleKey, key, npc, colors, mods, forCard) {
                 if (!groups) {
                     html += '<div class="ws-taming-grid">';
                     for (const f of defs) {
+                        if (!fieldOn('appearance', f.key)) continue;
                         if (f.key in npc.appearance) html += renderFieldHtml(f, npc.appearance[f.key], colors);
                     }
                     html += '</div>';
@@ -2879,6 +2934,7 @@ function renderNpcModuleBlock(moduleKey, key, npc, colors, mods, forCard) {
                     // M4.6 美化：三分组（外貌/身材/私密）+ 每组二级折叠（复用 data-sec 折叠机制）
                     const GROUP_ICONS = { '外貌': '🪞', '身材': '🌷', '私密': '🔞' };
                     for (const [gname, gkeys] of Object.entries(groups)) {
+                        if (!groupOn('appearance', gname)) continue;   // v7.5 组级开关：私密默认关
                         const items = gkeys.filter(k => {
                             const v = npc.appearance[k];
                             return v !== undefined && v !== '' && v !== '无';
@@ -2928,7 +2984,7 @@ function renderNpcModuleBlock(moduleKey, key, npc, colors, mods, forCard) {
         }
         case 'bondage': {
             if (!(mods.bondage || forCard) || !npc.bondage) return '';
-            const onItems = Object.entries(npc.bondage).filter(([, v]) => v === 'on');
+            const onItems = Object.entries(npc.bondage).filter(([k, v]) => v === 'on' && fieldOn('bondage', k));
             if (!onItems.length) return '';
             html += `<div class="ws-subsec"><div class="ws-subsec-title">⛓️ 束缚</div><div class="ws-outfit">`;
             for (const [k, v] of onItems) {
@@ -2963,6 +3019,7 @@ function renderNpcModuleBlock(moduleKey, key, npc, colors, mods, forCard) {
             if (!(mods.fluids || forCard) || !npc.fluids) return '';
             html += `<div class="ws-subsec"><div class="ws-subsec-title">💧 体液</div>`;
             for (const f of defs) {
+                if (!fieldOn('fluids', f.key)) continue;
                 if (f.key in npc.fluids && npc.fluids[f.key] !== 0) html += renderFieldHtml(f, npc.fluids[f.key], colors);
             }
             html += `</div>`;
@@ -3333,6 +3390,16 @@ function renderSettings() {
                 for (const [key, mod] of groupMods) {
                     const isCore = CORE_MODULES.includes(key);
                     html += `<label class="ws-set-item" title="${esc(MODULE_DESCS[key] || '')}"><input type="checkbox" data-mod="${key}" ${settings.modules[key] !== false ? 'checked' : ''}> ${mod.icon} ${mod.name}${isCore ? ' <span class="ws-core">核心</span>' : ''}</label>`;
+                    // v7.5 组级字段开关 chips（有分组的模块显示）
+                    const gs = getGroups(key);
+                    if (gs) {
+                        html += `<div class="ws-mod-groups">`;
+                        for (const [gname] of Object.entries(gs)) {
+                            const gon = groupOn(key, gname);
+                            html += `<button class="ws-mod-gchip${gon ? '' : ' off'}" data-gmod="${key}" data-ggroup="${esc(gname)}" title="模块内「${esc(gname)}」字段${gon ? '开' : '关'}：关=面板不显示+LLM不注入（数据保留）">${esc(gname)} ${gon ? '✓' : '✗'}</button>`;
+                        }
+                        html += `</div>`;
+                    }
                 }
                 html += `</div></div>`;
             }
@@ -3705,6 +3772,17 @@ function bindSettingsEvents() {
                 foldState.order = true;
                 renderPanel();
             }
+        };
+    });
+    // v7.5 组级字段开关 chips（data-gmod/data-ggroup）
+    document.querySelectorAll('#ws-panel [data-gmod]').forEach(btn => {
+        btn.onclick = () => {
+            const mk = btn.dataset.gmod, g = btn.dataset.ggroup;
+            settings.fieldGroups = settings.fieldGroups || {};
+            settings.fieldGroups[mk] = settings.fieldGroups[mk] || {};
+            settings.fieldGroups[mk][g] = !(settings.fieldGroups[mk][g] !== false);   // 开→关(false)；关→开(true)
+            saveSettings();
+            renderPanel();
         };
     });
     // 自定义字段：编辑（名字/位置/类型）/删除/预设快捷/新增
@@ -4667,10 +4745,10 @@ function renderDetachedPlayerCard(mods) {
         ${typeof player.realm_progress === 'number' ? barHtml('突破', player.realm_progress, 100, colors.progress) : ''}
         ${typeof player.hp === 'number' ? barHtml(fieldLabel('hp'), player.hp, player.hp_max || 100, colors.hp) : ''}
         ${typeof player.mp === 'number' ? barHtml(fieldLabel('mp'), player.mp, player.mp_max || 100, colors.mp) : ''}
-        ${typeof player.stamina === 'number' ? barHtml(fieldLabel('stamina'), player.stamina, 100, colors.hp) : ''}
-        ${typeof player.energy === 'number' ? barHtml(fieldLabel('energy'), player.energy, 100, colors.progress) : ''}
-        ${typeof player.satiety === 'number' ? barHtml(fieldLabel('satiety'), player.satiety, 100, colors.hp) : ''}
-        ${typeof player.fatigue === 'number' ? barHtml(fieldLabel('fatigue'), player.fatigue, 100, colors.mp) : ''}
+        ${typeof player.stamina === 'number' && fieldOn('player_status', 'stamina') ? barHtml(fieldLabel('stamina'), player.stamina, 100, colors.hp) : ''}
+        ${typeof player.energy === 'number' && fieldOn('player_status', 'energy') ? barHtml(fieldLabel('energy'), player.energy, 100, colors.progress) : ''}
+        ${typeof player.satiety === 'number' && fieldOn('player_status', 'satiety') ? barHtml(fieldLabel('satiety'), player.satiety, 100, colors.hp) : ''}
+        ${typeof player.fatigue === 'number' && fieldOn('player_status', 'fatigue') ? barHtml(fieldLabel('fatigue'), player.fatigue, 100, colors.mp) : ''}
         ${typeof player.money === 'number' ? `<div class="ws-gold">💰 ${esc(player.money)}</div>` : ''}
         ${typeof player.gold === 'number' ? `<div class="ws-gold">💰 ${esc(player.gold)}${player.gold_label ? ' ' + esc(player.gold_label) : ''}</div>` : ''}
         ${typeof player.threat === 'number' ? barHtml('威胁', player.threat, 100, colors.threat) : ''}
