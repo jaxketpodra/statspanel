@@ -949,6 +949,29 @@
     text-overflow: ellipsis;
 }
 .ws-mod-toggle-grid .ws-core { display: none; }   /* 网格里太挤，隐藏核心角标 */
+/* v7.5.11 流式状态块：内容透明 + 高度压成一行 + 覆盖「⏳ 状态更新中…」（不占大空白、高度固定不抖滚动）；生成完移除 class 严格重藏 */
+pre.ws-streaming {
+    max-height: 26px !important;
+    overflow: hidden !important;
+    color: transparent !important;
+    position: relative !important;
+    background: color-mix(in srgb, var(--ws-accent, #7c5cff) 8%, transparent) !important;
+    border-radius: 6px !important;
+    padding: 4px 10px !important;
+    margin: 4px 0 !important;
+}
+pre.ws-streaming::after {
+    content: '⏳ 状态更新中…';
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #8a85a8;
+    font-size: 11px;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+}
 /* v7.5 组级字段开关 chips */
 .ws-mod-groups { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 4px 2px; }
 .ws-mod-gchip {

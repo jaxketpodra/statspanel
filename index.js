@@ -5424,7 +5424,8 @@ function setupStreamingBlockHider() {
                 const pres = node.tagName === 'PRE' ? [node] : (node.querySelectorAll ? Array.from(node.querySelectorAll('pre')) : []);
                 for (const pre of pres) {
                     const txt = (pre.textContent || '').trim();
-                    if (txt.startsWith('{')) pre.style.visibility = 'hidden';   // 占位隐藏，不抖滚动
+                    // v7.5.11：加 ws-streaming class（CSS 内容透明+压高+覆盖「⏳ 状态更新中…」），不再 visibility:hidden 留大空白
+                    if (txt.startsWith('{')) pre.classList.add('ws-streaming');
                 }
             }
         }
@@ -5436,6 +5437,7 @@ function restoreAndRehideBlocks() {
         document.querySelectorAll('#chat .mes pre').forEach(pre => {
             pre.style.display = '';
             pre.style.visibility = '';
+            pre.classList.remove('ws-streaming');
         });
         hideAllStateBlocks();
     } catch (e) { }
