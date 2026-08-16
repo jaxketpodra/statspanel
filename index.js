@@ -2525,6 +2525,7 @@ function barHtml(label, value, max, color, min) {
 // 保存时若 DOM 是刚重建的（scrollTop=0 但有历史暂存），沿用暂存值；恢复成功后清空暂存
 let __wsSavedScroll = null;
 const __wsSavedCardScrolls = new Map();   // cardId -> scrollTop
+let __wsMemViewScroll = 0;                // v7.5.10：设置-记忆Tab视图滚动（#ws-mem-view 重建后恢复）
 
 function renderPanel() {
     // M4.7：记录滚动位置，渲染后恢复（折叠/展开不再置顶——哥哥：东西多又要滑下去很头疼）
@@ -2536,6 +2537,9 @@ function renderPanel() {
         if (inner) savedScroll = inner.scrollTop;
         // v7.4.7：重建后未恢复的 DOM（scrollTop=0）且有历史暂存 → 沿用暂存值，防连发清零
         if ((savedScroll === null || savedScroll === 0) && __wsSavedScroll !== null) savedScroll = __wsSavedScroll;
+        // v7.5.10：记忆Tab视图滚动（设置-记忆页签，max-height滚动容器）
+        const memView = document.getElementById('ws-mem-view');
+        if (memView && memView.scrollTop > 0) __wsMemViewScroll = memView.scrollTop;
         document.querySelectorAll('.ws-npc-card-body').forEach(body => {
             const card = body.closest('.ws-npc-card');
             if (card && body.scrollTop > 0) savedCardScrolls.push([card.id, body.scrollTop]);
@@ -2572,6 +2576,11 @@ function renderPanel() {
                     body.scrollTop = top;
                     __wsSavedCardScrolls.delete(id);
                 }
+            }
+            // v7.5.10：记忆Tab视图滚动恢复（切页签/重渲染不再置顶）
+            if (__wsMemViewScroll > 0) {
+                const memView = document.getElementById('ws-mem-view');
+                if (memView && memView.scrollTop === 0) memView.scrollTop = __wsMemViewScroll;
             }
             // v7.4：记忆模块 <details> 折叠状态持久化——渲染后给新 details 绑 toggle（toggle 事件不冒泡，只能逐个绑）
             document.querySelectorAll('details.ws-mem-block').forEach(d => {
@@ -3002,15 +3011,19 @@ function renderNpcModuleBlock(moduleKey, key, npc, colors, mods, forCard) {
                             const v = npc.appearance[k];
                             return v !== undefined && v !== '' && v !== '无';
                         });
-                        if (!items.length) continue;
+                        // v7.5.10：组开关开了就显示组（字段全空也显示空态）——聊天中途开组时让哥哥看到组已生效（原 !items.length continue 导致开了看不见）
                         const gkey2 = key + '.appearance.g.' + gname;
                         const gOpen = expandedSections[gkey2] !== false;
                         html += `<div class="ws-app-group"><div class="ws-app-group-head ws-ch" data-sec="${esc(gkey2)}" title="点击折叠/展开 ${gname}">${GROUP_ICONS[gname] || '📋'} ${esc(gname)} <span class="ws-app-count">${items.length}</span><span class="ws-app-arrow">${gOpen ? '▾' : '▸'}</span></div>`;
                         if (gOpen) {
                             html += `<div class="ws-taming-grid">`;
-                            for (const k of items) {
-                                const f = defs.find(d => d.key === k);
-                                if (f) html += renderFieldHtml(f, npc.appearance[k], colors);
+                            if (items.length) {
+                                for (const k of items) {
+                                    const f = defs.find(d => d.key === k);
+                                    if (f) html += renderFieldHtml(f, npc.appearance[k], colors);
+                                }
+                            } else {
+                                html += `<span class="ws-dim">（未设定——后续剧情互动后自动记录）</span>`;
                             }
                             html += `</div>`;
                         }

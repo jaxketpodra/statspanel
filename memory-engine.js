@@ -870,10 +870,10 @@ export function getCharacterMemoryHtml(charName) {
                 }
             }
         }
-        // v7.4：读持久化展开状态（默认展开——undefined 视为展开，与旧行为一致）
+        // v7.4：读持久化展开状态（v7.5.10：默认折叠——只有显式开过的才展开；原 undefined 视为展开导致每次重渲染都摊开，哥哥实测「关闭了又展开」）
         const memOpen = (typeof window !== 'undefined' && window.__wsExpandedMem)
-            ? window.__wsExpandedMem[charName] !== false
-            : true;
+            ? window.__wsExpandedMem[charName] === true
+            : false;
         let html = `<details class="ws-mem-block" ${memOpen ? 'open' : ''}><summary class="ws-mem-summary">🧠 记忆 <span class="ws-mem-count">${sections.length ? sections.length + '层' : '空'}</span></summary><div class="ws-mem-body">`;
         if (jsonBroken) {
             html += `<div class="ws-mem-empty">（记忆数据格式异常——等记忆管理专家修复）</div>`;
