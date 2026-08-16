@@ -3189,8 +3189,8 @@ function renderSettings() {
 
     // ===== Tab 1：外观（纯外观——M5.2 重新分组：非外观项移到 ⚙️ 常规） =====
     if (settingsTab === 'appearance') {
-        // v5.0.2：外观 tab 的折叠区默认展开（否则哥哥进来啥控件都看不到，以为不能调）
-        ['apTheme', 'apBg', 'apText', 'apBars', 'apLayout'].forEach(k => { if (foldState[k] === undefined) foldState[k] = true; });
+        // v7.5.2：外观 tab 折叠区默认全折叠（哥哥钦定「所有都要初始折叠」；v5.0.2 的默认展开已撤销）
+        ['apTheme', 'apBg', 'apText', 'apBars', 'apLayout'].forEach(k => { if (foldState[k] === undefined) foldState[k] = false; });
         const ap = settings.appearance || {};
         const gd = (k, d) => getDeep(ap, k) ?? d;
         // 行构建器：颜色行（带恢复默认）/ 滑杆行
