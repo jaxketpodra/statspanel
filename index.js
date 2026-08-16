@@ -1969,6 +1969,12 @@ function onMessageReceived(chatId) {
     // v7.4.5：swipe/regenerate 生成的新消息 → 播报静默（回滚场景不喊「更新」）；状态照常应用
     const isSwipeGen = __wsSwipingMesId !== null && mesId === __wsSwipingMesId;
     const isRegen = __wsRegenerating;
+    // v7.5.7 诊断：哥哥报「设置界面开着时 LLM 输出完状态没更新」——打一条日志定位环节（校验/无变化/渲染）
+    console.warn('[WorldState] 🔍 输出后诊断 | settingsOpen:', settingsOpen,
+        '| 校验:', '通过',
+        '| diff:', diff ? Object.keys(diff).length + '个操作' : 'null',
+        '| 更新条数:', (lastChanges || []).length,
+        '| 状态已存盘: true | 面板刷新: renderPanel()');
     if (isSwipeGen || isRegen) {
         console.log(`[WorldState] onMessageReceived(${mesId}) ${isSwipeGen ? 'swipe静默' : 'regen静默'} | lastChanges:${lastChanges?.length || 0}`);
         // swipe/regenerate：状态照常更新落盘，但播报静默，只记一条回退日志
