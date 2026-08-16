@@ -1327,8 +1327,9 @@ function applyDiff(diff) {
         const { obj, key } = resolvePath(worldState, path);
         if (n && typeof n === 'object' && !Array.isArray(n)) {
             // 显式 add 实体对象：直接创建
+            // v7.5.15：统一 npcKey（LLM 偶发写 {"add":{"周曼":{...}}} 不带 npc_ 前缀 → 原逻辑存到 worldState.周曼 幽灵实体，面板不识别）
             const npcKey = path.startsWith('npc_') ? path : ('npc_' + path);
-            if (!worldState[npcKey] && path.startsWith('npc_')) {
+            if (!worldState[npcKey]) {
                 const npcName = n.name || path.slice(4) || key;
                 const base = buildNpcInitial(npcName, false);
                 Object.assign(base, n);
@@ -1934,6 +1935,11 @@ function onMessageReceived(chatId) {
     // 现在无条件存「applyDiff 前」的 worldState（onMessageReceived 在 applyDiff 之前执行，天然就是生成前状态）
     try {
         msgSnapshots.set(mesId, JSON.parse(JSON.stringify(worldState || {})));
+        // v7.5.15：msgSnapshots 容量清理（防长聊天内存泄漏——原只有 regenerate 时删，Map 无限增长）
+        while (msgSnapshots.size > SNAPSHOT_MAX) {
+            const firstKey = msgSnapshots.keys().next().value;
+            msgSnapshots.delete(firstKey);
+        }
         lastAiMesId = mesId;
     } catch (e) { }
 
@@ -2045,6 +2051,7 @@ function onChatChanged() {
     loadState();
     loadUpdateLog();   // v4.5：切聊天加载该聊天的更新记录
     expandedChars = {};
+    expandedSections = {};   // v7.5.15：区块展开状态也随聊天重置（防旧角色 key 残留/重名串状态）
     // 2026-08-14：切聊天清空消息级快照（index 在不同聊天间无意义）
     snapshots.clear();
     msgSnapshots.clear();
@@ -3220,7 +3227,8 @@ function renderNpcCard(key, npc, colors, mods, forCard) {
         if (mk === 'memory') return isModuleOn('memory');   // M4.4：记忆模块可开关（原无条件显示）
         const def = getModuleDef(mk);
         if (!def) return false;
-        if (def.custom) return def.target === 'npc';
+        // v7.5.15：自定义模块也要查 cm.on——原只查 target，关闭的自定义模块还显示在卡片上（哥哥「关了还渲染」隐患）
+        if (def.custom) return def.target === 'npc' && def.on !== false;
         return ['multi_affection', 'taming', 'appearance', 'outfit', 'equipment', 'physiology', 'effects', 'bondage', 'fluids', 'sex_exp', 'pregnancy', 'npc_inventory', 'bloodline'].includes(mk);
     });
     for (const mk of npcModKeys) {
