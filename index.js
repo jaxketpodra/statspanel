@@ -823,7 +823,10 @@ function buildNpcInitial(name, isMain = false) {
 }
 
 function enabledModules() {
-    return Object.fromEntries(Object.keys(MODULES).map(k => [k, settings.modules[k] !== false]));
+    const m = Object.fromEntries(Object.keys(MODULES).map(k => [k, settings.modules[k] !== false]));
+    // v7.5.9：自定义模块也进 enabledModules（语义完整，防未来调用遗漏）
+    for (const cm of settings.customModules || []) m[cm.id] = cm.on !== false;
+    return m;
 }
 
 function loadState() {
@@ -1585,10 +1588,14 @@ function validateStateBlock(mesText) {
         // 新角色初始化 = add 键值是「完整角色对象」（非点号路径、非数组），且该角色当前不在世界状态里
         // v7.5.4：要求字段按「开启的模块」过滤——关掉的模块 LLM 不输出，检查也不该要
         const INIT_MOD_MAP = { appearance: 'appearance', outfit: 'outfit', affections: 'multi_affection', taming: 'taming' };
-        const INIT_REQUIRED = ['name', 'gender', 'age', 'race', 'appearance', 'outfit', 'affections', 'taming'].filter(f => {
-            const mk = INIT_MOD_MAP[f];
-            return !mk || isModuleOn(mk);
-        });
+        // v7.5.9：开启的 npc 目标自定义模块也进初始化要求——开了就要初始化，关了不查（哥哥「包括用户自定义的模块」）
+        const cmIds = (settings.customModules || []).filter(cm => cm.target === 'npc' && cm.on !== false).map(cm => cm.id);
+        const INIT_REQUIRED = ['name', 'gender', 'age', 'race', 'appearance', 'outfit', 'affections', 'taming']
+            .filter(f => {
+                const mk = INIT_MOD_MAP[f];
+                return !mk || isModuleOn(mk);
+            })
+            .concat(cmIds);
         // 核心模块的子字段要求：appearance 外貌必须写全关键身材字段（哥哥点名身材外貌），affections 必须 4 项齐全
         // v7.5.4：子字段按组开关过滤——关掉的组（如私密/性欲）不检查
         const APPERANCE_KEY_FIELDS = ['hair', 'height', 'weight', 'build', 'skin', 'face', 'eyes', 'bust', 'waist', 'hips', 'legs', 'feet'].filter(f => fieldOn('appearance', f));
@@ -2316,7 +2323,10 @@ function buildProtocol() {
             + (mods.outfit ? '+outfit 服装按穿着 ' : '')
             + (mods.multi_affection ? '+affections 多维好感 ' : '')
             + (mods.sex_exp ? '+sex 性经验 ' : '')
-            + (mods.npc_inventory ? '+inventory 随身物品' : ''));
+            + (mods.npc_inventory ? '+inventory 随身物品' : '')
+            // v7.5.9：开启的 npc 目标自定义模块也要求初始化（与检查一致）
+            + (getCustomModules().filter(m => m.on !== false && m.target === 'npc').length
+                ? '+自定义模块(' + getCustomModules().filter(m => m.on !== false && m.target === 'npc').map(m => m.name || m.id).join('/') + ') ' : ''));
         // v7.5.4：初始值规则按开启模块拼装——关掉的模块不注入相关要求
         const initFit = [];
         if (mods.sex_exp) initFit.push('人妻/寡妇/熟女不是处女');
@@ -3910,6 +3920,10 @@ function bindSettingsEvents() {
             const mods = {};
             for (const k of Object.keys(MODULES)) mods[k] = qc.mods.includes(k);
             settings.modules = mods;
+            // v7.5.9：一键「全开」也开自定义模块（语义完整）；日常/亲密不动自定义模块
+            if (el.dataset.quick === 'full') {
+                for (const cm of settings.customModules || []) cm.on = true;
+            }
             saveSettings();
             renderPanel();
         };
