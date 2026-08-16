@@ -3503,6 +3503,7 @@ function renderSettings() {
         html += `<div id="ws-storage-info" style="font-size:11px;color:#8a85a8;margin-bottom:4px">统计中...</div>`;
         html += `<div class="ws-cf-row"><button class="ws-setbtn" id="ws-storage-migrate" style="flex:1">🚚 迁移全部图片到服务器</button><button class="ws-setbtn" id="ws-storage-clear" style="flex:1;background:rgba(255,80,80,0.25)">🗑️ 清理历史状态</button></div>`;
         html += `<div style="font-size:10.5px;color:#8a85a8;margin-top:4px">🚚 把所有历史聊天里的旧图搬进 ST 文件目录（data/default-user/files/）；🗑️ 删除所有旧聊天的状态缓存（当前聊天保留）。</div>`;
+        html += `<div style="margin-top:8px;border-top:1px solid rgba(255,255,255,.08);padding-top:6px"><button class="ws-setbtn" id="ws-factory-reset" style="width:100%;background:rgba(255,80,80,0.35)">🗑️ 一键还原扩展初始状态（出厂重置：清空所有设置+状态+自定义）</button></div>`;
     }
 
     // ===== Tab 5：记忆（世界书驱动角色记忆） =====
@@ -4152,6 +4153,22 @@ function bindSettingsEvents() {
         alert(`已清理 ${removed} 个历史状态缓存`);
         refreshStorageInfo();
         renderPanel();
+    };
+    // v7.5.2 出厂重置：清空所有设置 + 状态 + 自定义，回到初始状态
+    const factoryBtn = document.getElementById('ws-factory-reset');
+    if (factoryBtn) factoryBtn.onclick = () => {
+        if (!confirm('确定还原扩展到初始状态？\n\n将清空：\n· 所有设置（外观/常规/模块开关/组开关/自定义字段/自定义模块）\n· 所有聊天的状态数据\n· 上传的图片（背景/头像）\n\n回到刚安装时的出厂默认。\n⚠️ 聊天记录本身不受影响，但状态栏从零开始。')) return;
+        // 清 localStorage 所有 statspanel key（设置 + 各聊天状态 + IDB 标记）
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && (k.startsWith(LS_PREFIX) || k.startsWith(LS_SETTINGS))) keys.push(k);
+        }
+        for (const k of keys) localStorage.removeItem(k);
+        // 清 IndexedDB（状态库 + 图片库）——删库后刷新自动重建
+        try { indexedDB.deleteDatabase('statspanel_images'); } catch (e) { console.warn('[WorldState] 删除 IndexedDB 失败', e); }
+        // 刷新页面重新初始化 = 出厂状态
+        location.reload();
     };
 
     // ===== 记忆管理事件 =====
