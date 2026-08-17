@@ -2402,13 +2402,16 @@ function buildProtocol() {
     }
 
     // 🧠 记忆系统协议（v3：单条目 JSON 记忆库——由记忆管理专家每轮分析产出，扩展只做技术活）
+    // v7.5.16：多角色记忆——每个出场/互动角色都要有自己的 memory 块（实测：单主角卡+出场配角，配角记忆永远不更新，全 for 主角）
     parts.push('');
-    parts.push('【MEMORY SYSTEM】Memory library = structured memory of characters about {{user}} (JSON, saved by extension; separate MEMORY BLOCK every turn)');
-    parts.push('[IMPORTANT!] - for = the owner of the memory (who remembers this) — usually a character the Roleplay Expert is playing (e.g. 小美), ⚠️ NEVER write {{user}}/player name (玩家名)! The protagonist of the event ≠ memory owner: 小美 was groped → for:"小美"');
-    parts.push('- MEMORY MANAGER duty (EVERY turn): analyze whether anything worth remembering happened (important dialogue/promises/emotions/new knowledge/relationship changes); if yes → memory block {"memory":{"for":"角色名","json":{...FULL updated library...}}} (based on the injected current library: keep old content, only add/change/remove); if nothing → still output {"memory":{}} — never omit the memory block');
+    parts.push('【MEMORY SYSTEM】Memory library = structured memory of characters about {{user}} (JSON, saved by extension; separate MEMORY BLOCK per character per turn)');
+    parts.push('[IMPORTANT!] - for = the owner of the memory (who remembers this). EVERY character who appears or interacts this turn needs their OWN memory block — one message may contain MULTIPLE memory blocks (one per character). ⚠️ NEVER write {{user}}/player name (玩家名)! The protagonist of the event ≠ memory owner: 小美 was groped → for:"小美"');
+    parts.push('- MEMORY MANAGER duty (EVERY turn): for EACH character appearing or interacting this turn → analyze whether anything worth remembering happened for them (important dialogue/promises/emotions/new knowledge/relationship changes); if yes → output a memory block {"memory":{"for":"<that character>","json":{...FULL updated library...}}} (based on the injected current library: keep old content, only add/change/remove); if nothing worth remembering for a side character → skip their block. Main character block NEVER omitted: {"memory":{}} if empty');
+    parts.push('- New character FIRST appearance (added to world state this turn) → initialize their memory in the SAME turn: 身份锚点 (称呼/关系/第一印象) at minimum — otherwise they will be a stranger every time they reappear');
     parts.push('- 事件叙事 when 必须用当前世界状态的准确时间（状态栏 ⏳ 显示什么就写什么：如 "第3日 辰时"/"8月13日 周二 上午10:30"）；🈲禁止「某日清晨」「晨时」这类模糊时间！');
-    parts.push('- Example: {"memory":{"for":"小美","json":{"身份锚点":{"称呼":"桃桃","关系":"恋人","禁忌":[]},"事件叙事":[{"when":"8/13","what":"灯会告白","importance":5}],"情感纹理":{"基线":"和他在一起安心"},"知识图谱":{"喜好":"桂花糕"},"未完成":["陪她看烟火"]}}}');
-    parts.push(`- Memory capacity limit: ${getMemCap()} chars (excluding JSON syntax); if over, trim yourself (drop lowest importance first)`);
+    parts.push('- Example (single): {"memory":{"for":"小美","json":{"身份锚点":{"称呼":"桃桃","关系":"恋人","禁忌":[]},"事件叙事":[{"when":"8/13","what":"灯会告白","importance":5}],"情感纹理":{"基线":"和他在一起安心"},"知识图谱":{"喜好":"桂花糕"},"未完成":["陪她看烟火"]}}}');
+    parts.push('- Example (multi-char, same message = multiple separate blocks): ```json {"memory":{"for":"咪咪","json":{"身份锚点":{"称呼":"主人","关系":"同住"},"事件叙事":[{"when":"第1日 辰时","what":"主人带我出门找小美玩","importance":3}]}}} ``` + ```json {"memory":{"for":"小美","json":{"身份锚点":{"称呼":"咪咪的邻居","关系":"初次见面"},"事件叙事":[{"when":"第1日 辰时","what":"咪咪带主人来我家玩","importance":2}]}}} ```');
+    parts.push(`- Memory capacity limit: ${getMemCap()} chars TOTAL across all characters (excluding JSON syntax); multi-char scenes: keep side characters concise, drop lowest importance first`);
     parts.push('- If the user directly says 「记住xxx」 the extension already recorded it — do NOT write it again');
     const memErr = getLastMemError();
     if (memErr) {
