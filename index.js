@@ -2245,7 +2245,7 @@ function buildProtocol() {
     // 动态更新流程（只含开启模块的步骤）
     const steps = [];
     let stepNo = 1;
-    if (mods.world) steps.push(`Step${stepNo++} World check: time/location/weather/season changed? → set world.*`);
+    if (mods.world) steps.push(`Step${stepNo++} World check: TIME must advance EVERY turn (set world.time; day+1 when crossing midnight); location/weather/season changed? → set world.*`);
     if (mods.player || mods.inventory || mods.player_status) steps.push(`Step${stepNo++} Player check: hp/stamina/money/inventory changed? → player.* / inventory.*`);
     if (mods.npc_core) steps.push(`Step${stepNo++} Character check: affection/mood/relationship changed for appearing characters? → npc_* inc/set (new character init: see 【CHARACTER INIT】below)`);
     if (mods.outfit) steps.push(`Step${stepNo++} Outfit check: clothing changed (on/half-off/off/torn/wet)? → npc_*.outfit`);
@@ -2271,7 +2271,8 @@ function buildProtocol() {
         };
         const tf = TIME_FORMATS[wt] || TIME_FORMATS.generic;
         if (groupOn('world', '天数')) parts.push(`- day 精度：必须精确！用${tf.day}的格式；开局定下准确值，剧情过了一天 → day+1；禁止一直「某日」`);
-        if (groupOn('world', '时间')) parts.push(`- time 精度：必须精确！用${tf.time}的格式；对话出现时间线索（"都十点了"/"第二天"）→ 立即精确推进；🈲禁止长期停留在「清晨/傍晚」等模糊值`);
+        // v7.5.17：时间每轮必须推进——对话自然流逝（每次回复≈10~30分钟/一个时辰），剧情转场可快进；禁止连续两轮同一时间（时间冻结=剧情冻结）
+        if (groupOn('world', '时间')) parts.push(`- time 精度：必须精确！用${tf.time}的格式；⚠️ TIME MUST ADVANCE EVERY TURN: even without explicit time cues, advance by natural conversation flow (~10-30 min per reply, or a 时辰 in period settings; time-skip scenes may jump hours/days); NEVER keep the same time for two consecutive turns; when time crosses midnight → day+1; 🈲禁止「某日清晨」「清晨/傍晚」等模糊值`);
         if (groupOn('world', '地点') || groupOn('world', '天气') || groupOn('world', '季节')) parts.push('- location 移动/场景切换时更新；weather/season 变化时更新');
     }
     if (mods.player) {
