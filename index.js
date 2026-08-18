@@ -2335,6 +2335,9 @@ function buildProtocol() {
             // v7.5.9：开启的 npc 目标自定义模块也要求初始化（与检查一致）
             + (getCustomModules().filter(m => m.on !== false && m.target === 'npc').length
                 ? '+自定义模块(' + getCustomModules().filter(m => m.on !== false && m.target === 'npc').map(m => m.name || m.id).join('/') + ') ' : ''));
+        // v7.5.18：角色卡已描写外貌 → LLM 只抄卡里的几项偷懒（实测：铃音卡有银灰渐变淡紫发/异瞳/尾巴 → appearance 只写3项，身高体重身材全缺）
+        // 明确要求：完整初始化，卡里没写的按人设补全，禁止只抄角色卡
+        if (mods.appearance) parts.push('- ⚠️ appearance 完整初始化：即使角色卡/剧情已描写外貌，也要把身高/体重/肤色/脸型/身材等字段写全（卡里没写的按人设合理补全），禁止只抄角色卡已有条目');
         // v7.5.4：初始值规则按开启模块拼装——关掉的模块不注入相关要求
         const initFit = [];
         if (mods.sex_exp) initFit.push('人妻/寡妇/熟女不是处女');
@@ -2343,11 +2346,15 @@ function buildProtocol() {
         parts.push('- 初始值符合角色设定：' + initFit.join('；'));
         parts.push('- 角色名：卡内未给出名字的角色（如「小师妹」）→ 自创一个名字并【全程固定】使用（npc_<名>、记忆 for 都用它）；严禁同一角色中途改名/换名/用别名，否则记忆会分裂！');
         // v7.5.4：示例按模块/组开关动态拼——关掉的模块/组（私密等）不出现在示例里，避免教 LLM 输出
+        // v7.5.18：示例必须同时守「模块开关」+「组开关」——appearance 模块关时示例也不该带 appearance
+        // （实测：模块关但示例仍教 LLM 写 → LLM 看到角色卡有外貌就抄 3 项偷懒，身高体重身材全缺）
         {
             const exApp = {};
-            if (groupOn('appearance', '外貌')) Object.assign(exApp, { hair: '乌黑长发', eyes: '桃花眼' });
-            if (groupOn('appearance', '身材')) Object.assign(exApp, { bust: '36D', hips: '蜜桃臀', legs: '细长美腿', feet: '玉足' });
-            if (groupOn('appearance', '私密')) Object.assign(exApp, { nipples: '内陷乳头', pubic: '白虎', pussy: '粉嫩小穴' });
+            if (mods.appearance) {
+                if (groupOn('appearance', '外貌')) Object.assign(exApp, { hair: '乌黑长发', eyes: '桃花眼' });
+                if (groupOn('appearance', '身材')) Object.assign(exApp, { bust: '36D', hips: '蜜桃臀', legs: '细长美腿', feet: '玉足' });
+                if (groupOn('appearance', '私密')) Object.assign(exApp, { nipples: '内陷乳头', pubic: '白虎', pussy: '粉嫩小穴' });
+            }
             const exAppStr = Object.entries(exApp).map(([k, v]) => `"${k}":"${v}"`).join(',');
             let ex = `{"add":{"npc_小美":{"name":"小美","race":"人类","gender":"女","age":31,"affection":35,"mood":"calm","relationship":"陌生"`;
             if (exAppStr) ex += `,"appearance":{${exAppStr}}`;
