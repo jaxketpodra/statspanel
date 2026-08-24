@@ -1814,6 +1814,83 @@ function detectMandatoryMissing(diff, mesText) {
     return missing;
 }
 
+/** v7.5.21 D-三层性格模型：情绪突变软提示（道渊 NPC 情绪稳定规则解析端兜底）——不拦截应用，只提醒。
+ *  ① traits 是性格天花板：set/patch 写 npc_*.traits.* → 提醒不可被事件改写
+ *  ② mood 跳变：pulse.mood / 平铺 mood 跨多级（梯度≥5，如 calm→love / 情绪反转）→ 提醒需剧情铺垫
+ *  ③ affection/trust 突变：单轮 |Δ|≥30 → 提醒
+ *  ④ pulse.excitement 突变：单轮 |Δ|≥50 → 提醒（情绪自然回落靠每轮衰减，不靠骤降）
+ *  @returns {string[]} 突变清单（空数组 = 合规）
+ */
+function detectEmotionJump(diff) {
+    const jumps = [];
+    if (!diff || typeof diff !== 'object') return jumps;
+    const sets = (diff.set && typeof diff.set === 'object') ? diff.set : {};
+    const incs = (diff.inc && typeof diff.inc === 'object') ? diff.inc : {};
+    // 情绪渐变序（近似：低落→平静→好奇→愉悦→高涨→强烈）——跨 ≥3 级视为突变
+    const MOOD_GRADIENT = ['fear', 'sad', 'cold', 'tired', 'calm', 'neutral', 'curious', 'shy', 'happy', 'joy', 'excited', 'flustered', 'angry', 'love'];
+    const npcName = p => String(p).split('.')[0].replace(/^npc_/, '');
+    // 当前世界状态里该路径的旧值（detectEmotionJump 在 applyDiff 之前调用，worldState 还是上一轮）
+    const prevVal = (p) => {
+        const npc = (worldState && worldState[String(p).split('.')[0]]) || null;
+        if (!npc || typeof npc !== 'object') return undefined;
+        let cur = npc;
+        for (const s of String(p).split('.').slice(1)) {
+            if (!cur || typeof cur !== 'object') return undefined;
+            cur = cur[s];
+        }
+        return cur;
+    };
+    // ① traits 天花板改写（set + patch；add 完整初始化含 traits 是合法首登场设定，不提醒）
+    const traitsWrites = [];
+    for (const p of Object.keys(sets)) if (/^npc_[^.]+\.traits\./.test(p)) traitsWrites.push(p);
+    for (const op of (diff.patch || [])) {
+        if (!op || !op.path) continue;
+        const p = String(op.path).replace(/^\//, '').replace(/\//g, '.');
+        if (/^npc_[^.]+\.traits\./.test(p)) traitsWrites.push(p);
+    }
+    if (traitsWrites.length) {
+        jumps.push('⚠️ ' + traitsWrites.slice(0, 3).map(npcName).join('、') + ' 的 traits 被改写——性格天花板不可被事件改写');
+    }
+    // ② mood 跳变
+    for (const [p, v] of Object.entries(sets)) {
+        if (!/^npc_[^.]+\.(pulse\.mood|mood)$/.test(p) || typeof v !== 'string') continue;
+        const prev = prevVal(p);
+        const pi = MOOD_GRADIENT.indexOf(prev), ni = MOOD_GRADIENT.indexOf(v);
+        if (prev !== undefined && pi >= 0 && ni >= 0 && Math.abs(ni - pi) >= 5) {
+            jumps.push('⚠️ ' + npcName(p) + ' 情绪突变：' + prev + ' → ' + v + '（需剧情铺垫，禁止无铺垫反转）');
+        }
+    }
+    // ③ affection/trust 突变（set 或 inc 都查，旧平铺与新三层路径都覆盖）
+    const relCheck = (p) => {
+        const prev = prevVal(p);
+        if (Object.prototype.hasOwnProperty.call(incs, p)) {
+            const d = Number(incs[p]) || 0;
+            if (Math.abs(d) >= 30) jumps.push('⚠️ ' + npcName(p) + ' 关系值单轮变动 ' + (d > 0 ? '+' : '') + d + '（|Δ|≥30，需剧情铺垫）');
+        } else {
+            const nv = Number(sets[p]);
+            if (typeof prev === 'number' && Number.isFinite(nv) && Math.abs(nv - prev) >= 30) {
+                jumps.push('⚠️ ' + npcName(p) + ' 关系突变：' + prev + ' → ' + nv + '（单轮 |Δ|≥30，需剧情铺垫）');
+            }
+        }
+    };
+    for (const p of Object.keys(sets)) if (/^npc_[^.]+\.(dispositions\.affection|dispositions\.trust|affection|trust)$/.test(p)) relCheck(p);
+    for (const p of Object.keys(incs)) if (/^npc_[^.]+\.(dispositions\.affection|dispositions\.trust|affection|trust)$/.test(p)) relCheck(p);
+    // ④ pulse.excitement 突变（兴奋度是涨落最快的层，单轮 50+ 仍属异常）
+    for (const p of Object.keys(sets)) {
+        if (!/^npc_[^.]+\.pulse\.excitement$/.test(p)) continue;
+        const prev = prevVal(p), nv = Number(sets[p]);
+        if (typeof prev === 'number' && Number.isFinite(nv) && Math.abs(nv - prev) >= 50) {
+            jumps.push('⚠️ ' + npcName(p) + ' 兴奋度突变：' + prev + ' → ' + nv);
+        }
+    }
+    for (const p of Object.keys(incs)) {
+        if (!/^npc_[^.]+\.pulse\.excitement$/.test(p)) continue;
+        const d = Number(incs[p]) || 0;
+        if (Math.abs(d) >= 50) jumps.push('⚠️ ' + npcName(p) + ' 兴奋度单轮变动 ' + (d > 0 ? '+' : '') + d);
+    }
+    return jumps;
+}
+
 // ============================================================
 // v7.5.21 schema 值校验（学自 MVU Zod：字段类型/范围/枚举，非法值拒绝+反馈）
 // ============================================================
@@ -3601,6 +3678,15 @@ function renderCustomNpcModule(cm, key, npc, colors, forCard) {
     }
     html += `</div>`;
     return html;
+}
+
+/** v7.5.21 D-三层性格模型：三层优先读取——先取分层值（traits/dispositions/pulse），回退旧平铺字段（affection/mood/relationship）。 */
+function npcVal(npc, layer, key, legacyKey) {
+    if (!npc || typeof npc !== 'object') return undefined;
+    const lv = npc[layer];
+    if (lv && typeof lv === 'object' && lv[key] !== undefined) return lv[key];
+    if (legacyKey !== undefined && npc[legacyKey] !== undefined) return npc[legacyKey];
+    return undefined;
 }
 
 /** v7.5.21 D-三层性格模型区块渲染：traits 只读 chips（🔒性格固定）/ dispositions 关系层 / pulse 情绪层（自动衰减） */
