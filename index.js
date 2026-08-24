@@ -919,7 +919,7 @@ function buildSchema() {
         const base = mk === 'multi_affection' ? 'affections' : (mk === 'sex_exp' ? 'sex' : mk);
         for (const f of defs) {
             if (f.type === 'bar' || f.type === 'num') {
-                s['npc_.*.' + base + '.' + f.key] = { type: 'int', min: typeof f.min === 'number' ? f.min : 0, max: typeof f.max === 'number' ? f.max : 100 };
+                s['npc_*.' + base + '.' + f.key] = { type: 'int', min: typeof f.min === 'number' ? f.min : 0, max: typeof f.max === 'number' ? f.max : 100 };
             }
         }
     }
@@ -928,7 +928,7 @@ function buildSchema() {
         if (cm.target !== 'npc') continue;
         for (const f of cm.fields || []) {
             if (f.type === 'bar' || f.type === 'num') {
-                s['npc_.*.' + cm.id + '.' + f.key] = { type: 'int', min: typeof f.min === 'number' ? f.min : 0, max: typeof f.max === 'number' ? f.max : 100 };
+                s['npc_*.' + cm.id + '.' + f.key] = { type: 'int', min: typeof f.min === 'number' ? f.min : 0, max: typeof f.max === 'number' ? f.max : 100 };
             }
         }
     }
@@ -1012,6 +1012,199 @@ function resolvePath(obj, path) {
         cur = cur[p];
     }
     return { obj: cur, key: parts[parts.length - 1] };
+}
+
+// ============================================================
+// v7.5.21 A-JSONPatch 兼容层（RFC6902，学自道渊/MVU 生态）
+// 状态块支持 JSONPatch 数组格式 [{"op":"replace","path":"/world/time","value":"傍晚"}]
+// 旧格式 {set/inc/add/del} 保留兼容；diff.patch 与 set/inc/add/del 可并存同消息。
+// 收益：MVU 生态角色卡/预设输出的 JSONPatch 状态块可直接由 statspanel 解析。
+// ============================================================
+const JSONPATCH_OPS = ['add', 'remove', 'replace', 'move', 'copy', 'test', 'inc'];
+
+/** RFC6902 JSON Pointer → 点号路径（~1→/ ~0→~ 解码；根 "/" 或非法返回 null） */
+function jsonPointerToDot(ptr) {
+    if (ptr === '/' || ptr === '') return null;
+    const s = String(ptr);
+    if (!s.startsWith('/')) return null;
+    return s.slice(1).split('/').map(seg => seg.replace(/~1/g, '/').replace(/~0/g, '~')).join('.');
+}
+
+/** 解析 patch 目标：数组（含 - 尾部）返回 {arr,index}；对象返回 {obj,key}；create=false 且中间层缺失返回 null */
+function resolvePatchTarget(path, create) {
+    const parts = String(path).split('.');
+    let cur = worldState;
+    for (let i = 0; i < parts.length - 1; i++) {
+        const p = parts[i];
+        if (cur[p] === undefined || cur[p] === null) {
+            if (!create) return null;
+            cur[p] = {};
+        }
+        cur = cur[p];
+        if (typeof cur !== 'object') {
+            if (!create) return null;
+            cur = cur[p] = {};
+        }
+    }
+    const key = parts[parts.length - 1];
+    if (Array.isArray(cur)) {
+        if (key === '-') return { arr: cur, index: cur.length };
+        const idx = Number(key);
+        if (!Number.isInteger(idx)) return null;
+        return { arr: cur, index: idx };
+    }
+    return { obj: cur, key };
+}
+
+/** schema 单值校验（A-JSONPatch 用；E-Zod 的 validateSchemaValues(diff) 做 diff 级校验，签名不同避免冲突） */
+function patchValueValid(path, value, conf) {
+    if (!conf) return true;
+    switch (conf.type) {
+        case 'int':
+        case 'num': {
+            if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+            if (typeof conf.min === 'number' && value < conf.min) return false;
+            if (typeof conf.max === 'number' && value > conf.max) return false;
+            return true;
+        }
+        case 'bool': return typeof value === 'boolean';
+        case 'enum': return Array.isArray(conf.enum) && conf.enum.includes(value);
+        case 'bar': {
+            if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+            if (typeof conf.max === 'number' && value > conf.max) return false;
+            return true;
+        }
+        case 'text': return typeof value === 'string';
+        default: return true;   // 未知类型放行（老 schema 兼容）
+    }
+}
+
+/** player.gender=female 自动补女性专属字段（LLM 剧情判定，旧 set 分支与 JSONPatch replace 共用） */
+function autoCompletePlayerGender(changes) {
+    if (!worldState.player || typeof worldState.player !== 'object') return;
+    if (worldState.player.period === undefined) worldState.player.period = '正常';
+    if (worldState.player.sensitivity === undefined) worldState.player.sensitivity = 0;
+    if (worldState.player.development === undefined) worldState.player.development = 0;
+    changes.push({ path: 'player.period', op: 'set', value: '正常' });
+}
+
+/** 应用单个 JSONPatch 操作 → changes（数组下标越界钳制尾部；move/copy 深拷贝；test 不拦截） */
+function applyJsonPatchOp(op) {
+    const changes = [];
+    if (!op || typeof op !== 'object' || !JSONPATCH_OPS.includes(op.op)) return changes;
+    const path = jsonPointerToDot(op.path);
+    if (!path) return changes;   // 根 "/" 或非法指针忽略
+    if (isPlayerNpcPath(path)) { console.warn('[WorldState] ⚠️ 拦截玩家名NPC路径:', path); return changes; }
+    const t = resolvePatchTarget(path, true);
+    if (!t) return changes;
+
+    switch (op.op) {
+        case 'replace': {
+            ensureNpcEntity(path);
+            const v = clampValue(path, op.value);
+            if (t.arr) { t.arr[Math.min(t.index, t.arr.length)] = v; }
+            else t.obj[t.key] = v;
+            changes.push({ path, op: 'set', value: v });
+            if (path === 'player.gender' && op.value === 'female') autoCompletePlayerGender(changes);
+            break;
+        }
+        case 'inc': {
+            const delta = typeof op.value === 'number' ? op.value : 0;
+            if (!delta) break;
+            ensureNpcEntity(path);
+            if (t.arr) {
+                const old = typeof t.arr[t.index] === 'number' ? t.arr[t.index] : 0;
+                t.arr[t.index] = clampValue(path, old + delta);
+                changes.push({ path, op: 'inc', delta, value: t.arr[t.index] });
+            } else {
+                const old = typeof t.obj[t.key] === 'number' ? t.obj[t.key] : 0;
+                t.obj[t.key] = clampValue(path, old + delta);
+                changes.push({ path, op: 'inc', delta, value: t.obj[t.key] });
+            }
+            break;
+        }
+        case 'add': {
+            if (t.arr) {
+                // RFC6902：数组 add = 在下标处插入（越界钳制尾部；- 追加）
+                t.arr.splice(Math.min(t.index, t.arr.length), 0, op.value);
+                changes.push({ path, op: 'set', value: op.value });
+                break;
+            }
+            // 对象键 add：值是纯对象 且 目标为一级实体名（无点号）→ 实体初始化（npc_ 归一化）
+            const isEntityInit = op.value && typeof op.value === 'object' && !Array.isArray(op.value)
+                && !String(path).includes('.') && !(path in worldState);
+            if (isEntityInit) {
+                const npcKey = path.startsWith('npc_') ? path : ('npc_' + path);
+                if (!worldState[npcKey]) {
+                    const npcName = op.value.name || npcKey.slice(4) || '未知';
+                    const base = buildNpcInitial(npcName, false);
+                    Object.assign(base, op.value);
+                    if (!base.name) base.name = npcName;
+                    worldState[npcKey] = base;
+                    changes.push({ path: npcKey, op: 'add-entity', value: op.value });
+                    break;
+                }
+            }
+            t.obj[t.key] = clampValue(path, op.value);
+            changes.push({ path, op: 'set', value: t.obj[t.key] });
+            break;
+        }
+        case 'remove': {
+            if (t.arr) {
+                if (t.index < t.arr.length) { t.arr.splice(t.index, 1); changes.push({ path, op: 'del' }); }
+            } else if (t.key in t.obj) {
+                delete t.obj[t.key];
+                changes.push({ path, op: 'del' });
+            }
+            break;
+        }
+        case 'move': {
+            const from = jsonPointerToDot(op.from);
+            if (!from || isPlayerNpcPath(from)) break;
+            const src = resolvePatchTarget(from, false);
+            if (!src) break;
+            const val = src.arr ? src.arr[src.index] : src.obj[src.key];
+            if (val === undefined) break;
+            if (src.arr) src.arr.splice(src.index, 1); else delete src.obj[src.key];
+            const dst = resolvePatchTarget(path, true);
+            if (!dst) break;
+            if (dst.arr) dst.arr.splice(Math.min(dst.index, dst.arr.length), 0, val);
+            else dst.obj[dst.key] = val;
+            changes.push({ path, op: 'set', value: val });
+            break;
+        }
+        case 'copy': {
+            const from = jsonPointerToDot(op.from);
+            if (!from || isPlayerNpcPath(from)) break;
+            const src = resolvePatchTarget(from, false);
+            if (!src) break;
+            const val = src.arr ? src.arr[src.index] : src.obj[src.key];
+            if (val === undefined) break;
+            let copy;
+            try { copy = JSON.parse(JSON.stringify(val)); } catch (e) { copy = val; }
+            const dst = resolvePatchTarget(path, true);
+            if (!dst) break;
+            if (dst.arr) dst.arr.splice(Math.min(dst.index, dst.arr.length), 0, copy);
+            else dst.obj[dst.key] = copy;
+            changes.push({ path, op: 'set', value: copy });
+            break;
+        }
+        case 'test': {
+            const cur = t.arr ? t.arr[t.index] : t.obj[t.key];
+            changes.push({ path, op: 'test', pass: JSON.stringify(cur) === JSON.stringify(op.value) });
+            break;
+        }
+    }
+    return changes;
+}
+
+/** 判定代码块文本是否为状态块（旧格式 {...} 或 JSONPatch 数组块 [...]）——DOM 隐藏/流式隐藏共用 */
+function isStateBlockText(txt) {
+    const t = String(txt || '').trim();
+    if (!t) return false;
+    if (t.startsWith('{')) return /"(set|inc|add|del|memory|summary)"/.test(t) || /^\{\s*\}$/.test(t);
+    if (t.startsWith('[')) return /^\s*\[\s*\]\s*$/.test(t) || /\[\s*\{\s*"op"\s*:/.test(t);
+    return false;
 }
 
 function getSchemaFor(path) {
@@ -1311,12 +1504,7 @@ function applyDiff(diff) {
         flattenSet(path, value, changes);
         // v7.1：LLM 把玩家性别 set 成 female → 自动补女性专属字段（auto 推断不出时靠 LLM 剧情判定）
         if (path === 'player.gender' && value === 'female') {
-            if (worldState.player) {
-                if (worldState.player.period === undefined) worldState.player.period = '正常';
-                if (worldState.player.sensitivity === undefined) worldState.player.sensitivity = 0;
-                if (worldState.player.development === undefined) worldState.player.development = 0;
-                changes.push({ path: 'player.period', op: 'set', value: '正常' });
-            }
+            autoCompletePlayerGender(changes);
         }
     }
     for (const [path, delta] of Object.entries(diff.inc || {})) {
@@ -1360,6 +1548,10 @@ function applyDiff(diff) {
             changes.push({ path, op: 'del' });
         }
     }
+    // v7.5.21 A-JSONPatch：diff.patch（RFC6902 兼容格式）与旧格式并存，逐一应用
+    for (const op of (diff.patch || [])) {
+        changes.push(...applyJsonPatchOp(op));
+    }
     ensureNpcDefaults(); // 新实体补齐模块字段
     // 状态更新自动解除隐藏：LLM 更新了角色 → 卡片重新显示
     for (const c of changes) {
@@ -1379,9 +1571,10 @@ function applyDiff(diff) {
 function extractDiff(text) {
     if (!text) return null;
     // 支持一条回复多个状态块：全部解析并合并（用户反馈：第二个角色出场不更新=多块只取第一个）
-    const re = /```(?:json)?\s*(\{[\s\S]*?\})\s*```/g;
+    // v7.5.21 A-JSONPatch：围栏后块内容用括号配对扫描（支持 {...} 旧格式 与 [...] JSONPatch 数组块）
+    const re = /```(?:json)?\s*/g;
     const OPS = ['set', 'inc', 'add', 'del'];
-    let match, merged = null;
+    let merged = null;
     let sawAnyJson = false;   // v7.3：出现过「可解析的 JSON 块」（空块 {} / memory-only 也算——协议要求无变化也输出 {}）
 
     /** 顶层键扫描：把 {...} 文本拆成 [{key, valueText}]，重复键全部保留（JSON.parse 会丢） */
@@ -1455,12 +1648,61 @@ function extractDiff(text) {
         for (const [p, val] of Object.entries(v)) merged[op][prefix ? prefix + '.' + p : p] = val;
     }
 
-    while ((match = re.exec(text)) !== null) {
+    while (true) {
+        const fm = re.exec(text);
+        if (!fm) break;
+        // 从围栏后提取括号配对的 JSON 块（支持 {...} 旧格式 与 [...] JSONPatch 数组块）
+        let i = re.lastIndex;
+        while (i < text.length && /\s/.test(text[i])) i++;
+        if (i >= text.length) break;
+        const open = text[i];
+        if (open !== '{' && open !== '[') continue;   // 非 JSON 状态块跳过
+        let depth = 0, inStr = false, esc = false, j = i;
+        for (; j < text.length; j++) {
+            const c = text[j];
+            if (inStr) {
+                if (esc) esc = false;
+                else if (c === '\\') esc = true;
+                else if (c === '"') inStr = false;
+            } else {
+                if (c === '"') inStr = true;
+                else if (c === '{' || c === '[') depth++;
+                else if (c === '}' || c === ']') {
+                    depth--;
+                    if (depth === 0) { j++; break; }
+                }
+            }
+        }
+        const blockText = text.slice(i, j);
+        const fenceEnd = text.indexOf('```', j);
+        re.lastIndex = fenceEnd === -1 ? text.length : fenceEnd + 3;
         if (!merged) merged = {};
-        const entries = topLevelEntries(match[1]);
+
+        // v7.5.21 A-JSONPatch 数组块：[{op,path,value}...] 或空数组 []（等价空块 {}）→ diff.patch
+        if (open === '[') {
+            try {
+                const arr = JSON.parse(blockText.replace(/,\s*([}\]])/g, '$1'));
+                sawAnyJson = true;
+                if (Array.isArray(arr)) {
+                    for (const op of arr) {
+                        if (!op || typeof op !== 'object' || !JSONPATCH_OPS.includes(op.op)) continue;
+                        const p = jsonPointerToDot(op.path);
+                        if (!p) continue;   // 根 "/" 或非法指针跳过
+                        const entry = { op: op.op, path: p };
+                        if ('value' in op) entry.value = op.value;
+                        if (op.from !== undefined) { const f = jsonPointerToDot(op.from); if (f) entry.from = f; }
+                        if (!merged.patch) merged.patch = [];
+                        merged.patch.push(entry);
+                    }
+                }
+            } catch (e) { console.warn('[WorldState] JSONPatch 块解析失败:', e.message); }
+            continue;
+        }
+
+        const entries = topLevelEntries(blockText);
         if (!entries.length) {   // 扫描器兜底：退回裸 parse（保持旧行为）
             try {
-                const d = JSON.parse(match[1].replace(/,\s*([}\]])/g, '$1'));
+                const d = JSON.parse(blockText.replace(/,\s*([}\]])/g, '$1'));
                 if (d && typeof d === 'object') {
                     sawAnyJson = true;   // v7.3：空块 {} / 无操作纯对象也算合法状态块
                     for (const op of OPS) if (d[op]) mergeOpValue(op, JSON.stringify(d[op]), '');
@@ -1514,23 +1756,26 @@ function detectMandatoryMissing(diff, mesText) {
     const missing = [];
     if (!diff || typeof diff !== 'object') return missing;
     const mods = enabledModules();
-    // 空状态块：无任何 set/inc/add/del 操作（memory-only 块也算）——最严重，直接报
+    // 空状态块：无任何 set/inc/add/del/patch 操作（memory-only 块也算）——最严重，直接报
     const hasAnyOp = (diff.set && Object.keys(diff.set).length)
         || (diff.inc && Object.keys(diff.inc).length)
         || (diff.add && Object.keys(diff.add).length)
-        || (diff.del && (Array.isArray(diff.del) ? diff.del.length : Object.keys(diff.del).length));
+        || (diff.del && (Array.isArray(diff.del) ? diff.del.length : Object.keys(diff.del).length))
+        || (diff.patch && diff.patch.length);
     if (!hasAnyOp) {
         missing.push('空状态块（无任何字段更新）');
         return missing;
     }
+    // v7.5.21 A-JSONPatch：patch 路径参与字段检测
+    const patchPaths = new Set((diff.patch || []).map(op => op.path).filter(Boolean));
     // 时间每轮必更（v7.5.17 已强制 TIME MUST ADVANCE，这里解析端兜底检测）
     if (mods.world && groupOn('world', '时间')) {
-        const hasTime = (diff.set && 'world.time' in diff.set) || (diff.inc && 'world.time' in diff.inc);
+        const hasTime = (diff.set && 'world.time' in diff.set) || (diff.inc && 'world.time' in diff.inc) || patchPaths.has('world.time');
         if (!hasTime) missing.push('时间');
     }
     // 地点每轮必写（即使没移动也要 set 当前地点——防止整轮只更新角色不碰世界）
     if (mods.world && groupOn('world', '地点')) {
-        const hasLoc = (diff.set && 'world.location' in diff.set) || (diff.inc && 'world.location' in diff.inc);
+        const hasLoc = (diff.set && 'world.location' in diff.set) || (diff.inc && 'world.location' in diff.inc) || patchPaths.has('world.location');
         if (!hasLoc) missing.push('地点');
     }
     // 在场角色至少更新一个属性：正文提到「已登记 NPC」但状态块没动它 → 报缺（新角色 init 走 add，天然不误报）
@@ -1551,6 +1796,11 @@ function detectMandatoryMissing(diff, mesText) {
                 if (head.startsWith('npc_')) touchedNpc.add(head);
             }
         }
+        // v7.5.21 A-JSONPatch：patch 路径也算更新
+        for (const p of patchPaths) {
+            const head = String(p).split('.')[0];
+            if (head.startsWith('npc_')) touchedNpc.add(head);
+        }
         const presentNpc = [];
         for (const [key, val] of Object.entries(worldState || {})) {
             if (!key.startsWith('npc_') || !val || typeof val !== 'object') continue;
@@ -1565,11 +1815,54 @@ function detectMandatoryMissing(diff, mesText) {
 }
 
 // ============================================================
+// v7.5.21 schema 值校验（学自 MVU Zod：字段类型/范围/枚举，非法值拒绝+反馈）
+// ============================================================
+/** 按 schema 校验 diff 的 set/add 值——数值不会被写成字符串/负数/超范围。
+ *  inc 不在此校验（增量语义，超范围由 clampValue 钳制容错，拒绝会误伤正常增减）。
+ *  @returns {string[]} 错误清单（空数组 = 全合规）
+ */
+function validateSchemaValues(diff) {
+    const errs = [];
+    const checkValue = (path, value) => {
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+            // 嵌套对象（set 嵌套 / add 完整角色对象）→ 递归展开路径校验（与 applyDiff flattenSet 一致）
+            for (const [k, v] of Object.entries(value)) checkValue(path + '.' + k, v);
+            return;
+        }
+        const conf = getSchemaFor(path);
+        if (!conf) return;
+        if (conf.type === 'int') {
+            if (typeof value !== 'number' || Number.isNaN(value)) {
+                errs.push(`${path} 应为数字，收到 "${value}"`);
+            } else if (!Number.isInteger(value)) {
+                errs.push(`${path} 应为整数，收到 ${value}`);
+            } else {
+                if (typeof conf.min === 'number' && value < conf.min) errs.push(`${path} 不能小于 ${conf.min}，收到 ${value}`);
+                if (typeof conf.max === 'number' && value > conf.max) errs.push(`${path} 不能大于 ${conf.max}，收到 ${value}`);
+            }
+        } else if (conf.type === 'bool') {
+            if (typeof value !== 'boolean') errs.push(`${path} 应为 true/false，收到 "${value}"`);
+        } else if (conf.type === 'enum') {
+            if (!conf.enum.includes(value)) errs.push(`${path} 只允许 ${conf.enum.join('/')}，收到 "${value}"`);
+        }
+    };
+    for (const op of ['set', 'add']) {
+        if (!diff[op] || typeof diff[op] !== 'object') continue;
+        for (const [p, v] of Object.entries(diff[op])) checkValue(p, v);
+    }
+    // v7.5.21：JSONPatch add/replace 的 value 同样过 schema 校验（与旧格式全链路一致；A-协议对齐后自动生效）
+    for (const p of diff.patch || []) {
+        if ((p.op === 'add' || p.op === 'replace') && p.path && p.value !== undefined) checkValue(p.path, p.value);
+    }
+    return errs;
+}
+
+// ============================================================
 // v7.3 状态块格式校验（用户需求：格式不对 → 看板娘弹气泡+重新生成；对才更新状态/记忆）
 // ============================================================
 /** 校验一条 AI 消息的状态块格式。
  *  @returns {null|{ok:true}} 通过 或 {ok:false, reason, detail, hasBlock}
- *  reason: no-block(无状态块) | bad-json(JSON坏) | bad-op(未知操作键) | bad-inc(inc非数字) | bad-del(del格式错) | bad-path(路径非法)
+ *  reason: no-block(无状态块) | bad-json(JSON坏) | bad-op(未知操作键) | bad-inc(inc非数字) | bad-del(del格式错) | bad-path(路径非法) | bad-value(schema值非法)
  */
 function validateStateBlock(mesText) {
     const text = String(mesText || '');
@@ -1594,12 +1887,13 @@ function validateStateBlock(mesText) {
     // 开场白（first_mes）由调用方 hasUserBefore 跳过校验，这里不再放行
     if (!/```/.test(text)) return { ok: false, reason: 'no-block', detail: 'LLM 只输出了正文，没有输出 ```json 状态块（协议要求每轮必须有）' };
     // 有围栏但没有 json 状态块
-    const hasJsonBlock = /```(?:json)?\s*\{/.test(text);
+    const hasJsonBlock = /```(?:json)?\s*[\[{]/.test(text);
     if (!hasJsonBlock) return { ok: false, reason: 'no-block', detail: '消息里有代码块，但没有 ```json 状态块' };
     // v7.3.1：围栏反引号数量错误（``json / ````json）→ 直接报（实测 LLM 打错成两个反引号，extractDiff 静默跳过）
     const fenceBad = (text.match(/`{2,4}json/g) || []).filter(f => f !== '```json');
     if (fenceBad.length) return { ok: false, reason: 'bad-json', detail: `状态块围栏格式错误：${fenceBad[0]}（应为三个反引号 \`\`\`json）` };
     // v7.3.2：逐块校验所有 ```json 状态块——抓「未闭合残缺块」（有 ```json 开头但无闭合 }/```，extractDiff 只认完整块会跳过）
+    // v7.5.21 A-JSONPatch：数组块 [{op,path,...}] 走 JSONPatch 专项校验（op 白名单/路径格式/from/value/schema 值）
     {
         const openRe = /```json\s*/g;
         let om;
@@ -1608,9 +1902,40 @@ function validateStateBlock(mesText) {
             const rest = text.slice(om.index + om[0].length);
             const closeIdx = rest.indexOf('```');
             const content = (closeIdx === -1 ? rest : rest.slice(0, closeIdx)).trim();
-            if (!content.startsWith('{')) continue;   // 非状态块跳过
-            try { JSON.parse(content.replace(/,\s*([}\]])/g, '$1')); }
-            catch (e) { return { ok: false, reason: 'bad-json', detail: '状态块 JSON 解析失败（括号不配对/内容截断）' }; }
+            if (!content) continue;
+            if (content.startsWith('{')) {
+                try { JSON.parse(content.replace(/,\s*([}\]])/g, '$1')); }
+                catch (e) { return { ok: false, reason: 'bad-json', detail: '状态块 JSON 解析失败（括号不配对/内容截断）' }; }
+                continue;
+            }
+            if (!content.startsWith('[')) continue;   // 非状态块跳过
+            let arr;
+            try { arr = JSON.parse(content.replace(/,\s*([}\]])/g, '$1')); }
+            catch (e) { return { ok: false, reason: 'bad-json', detail: 'JSONPatch 块 JSON 解析失败（括号不配对/内容截断）' }; }
+            if (!Array.isArray(arr)) return { ok: false, reason: 'bad-json', detail: '状态块数组必须是 JSONPatch 操作数组' };
+            for (const op of arr) {
+                if (!op || typeof op !== 'object' || !JSONPATCH_OPS.includes(op.op)) {
+                    return { ok: false, reason: 'bad-op', detail: `JSONPatch 未知操作: ${op && op.op}（支持 ${JSONPATCH_OPS.join('/')}）` };
+                }
+                const rawPath = op.path;
+                if (typeof rawPath !== 'string' || !rawPath.startsWith('/') || rawPath === '/') {
+                    return { ok: false, reason: 'bad-op', detail: `JSONPatch 路径非法: ${rawPath}（须以 / 开头且不能是根 /）` };
+                }
+                if ((op.op === 'move' || op.op === 'copy') && typeof op.from !== 'string') {
+                    return { ok: false, reason: 'bad-op', detail: `JSONPatch ${op.op} 缺少 from` };
+                }
+                if ((op.op === 'add' || op.op === 'replace' || op.op === 'test' || op.op === 'inc') && !('value' in op)) {
+                    return { ok: false, reason: 'bad-op', detail: `JSONPatch ${op.op} 缺少 value` };
+                }
+                // schema 值校验（inc 走 clamp 容错不拒；remove/move/copy 无值语义）
+                if (op.op === 'add' || op.op === 'replace' || op.op === 'test') {
+                    const dot = jsonPointerToDot(rawPath);
+                    const conf = dot ? getSchemaFor(dot) : null;
+                    if (conf && !patchValueValid(dot, op.value, conf)) {
+                        return { ok: false, reason: 'bad-value', detail: `JSONPatch ${op.op} ${dot} 的值不符合字段规则` };
+                    }
+                }
+            }
         }
     }
     // 解析（extractDiff 内部已做 repairJson 机械修复；空块 {} 返回 {} 合法，全坏才返回 null）
@@ -1650,6 +1975,12 @@ function validateStateBlock(mesText) {
         }
     }
     if (badPaths.length) return { ok: false, reason: 'bad-path', detail: `路径格式非法: ${badPaths.slice(0, 3).join(', ')}（应为 模块.字段 点号链）` };
+    // v7.5.21：schema 值校验（学自 MVU Zod）——字段类型/范围/枚举，非法值拒绝+反馈给模型
+    // 收益：数值不会被写成字符串("50")/负数/超范围（旧版只靠 clampValue 静默钳制，模型不知道写错，下轮继续错）
+    const schemaErrs = validateSchemaValues(diff);
+    if (schemaErrs.length) {
+        return { ok: false, reason: 'bad-value', detail: `字段值非法: ${schemaErrs.slice(0, 3).join('；')}${schemaErrs.length > 3 ? ` 等${schemaErrs.length}处` : ''}` };
+    }
     // v7.4.8：add 初始化完整性检查——LLM 初始化新角色时偶发偷懒（只写 name/gender 两个字段就完事）。
     // 用户：初始角色用和更新角色不一样的检查，方便逮偷懒。核心字段缺了 → 报 init-incomplete
     // v7.4.9：升级到子字段级——光有 appearance 键但内容是空对象/只塞1个字段也算偷懒（用户实测：身材外貌没检查到位）
@@ -2035,6 +2366,8 @@ function onMessageReceived(chatId) {
     // v7.5.19：强制字段缺失检测（学自道渊 mvu_update）——格式合法但缺每轮必更字段 → 软提示不拦截
     // 首条消息跳过（开场白无状态块正常）；swipe/regenerate 静默场景下面统一处理
     const mandatoryMissing = hasUserBefore ? detectMandatoryMissing(diff, lastMes.mes) : [];
+    // v7.5.21 D-三层性格模型：情绪突变软提示（道渊 NPC 情绪稳定规则解析端兜底——不拦截应用，只提醒）
+    const emotionJumps = hasUserBefore ? detectEmotionJump(diff) : [];
     try {
         lastChanges = applyDiff(diff);
         saveState();
@@ -2076,6 +2409,12 @@ function onMessageReceived(chatId) {
             console.warn('[WorldState] ⚠️ 状态块缺强制字段:', mandatoryMissing.join('、'));
             showMandatoryHintBubble(mandatoryMissing);
             pushUpdateLog({ ts: Date.now(), who: '⚙️', action: '⚠️ 缺字段', detail: mandatoryMissing.join('、') });
+        }
+        // v7.5.21 D：情绪突变软提示（剧情有铺垫可忽略，仅提醒性格稳定规则）
+        if (emotionJumps.length) {
+            console.warn('[WorldState] ⚠️ 情绪突变提醒:', emotionJumps.join('；'));
+            showMandatoryHintBubble(emotionJumps);
+            pushUpdateLog({ ts: Date.now(), who: '⚙️', action: '⚠️ 情绪突变', detail: emotionJumps.join('；') });
         }
     }
     renderPanel();
@@ -2317,6 +2656,8 @@ function buildProtocol() {
     parts.push('Four operations: set=overwrite value / inc=increment (negative = decrease) / add=counter or object (full init of new NPC) / del=delete field or entity');
     parts.push('- State block format is FIXED: the four operation keys are top-level siblings, each appearing exactly once; all paths use dot notation (npc_小美.affection); merge all fields of the same operation into one object');
     parts.push('- Example: {"set":{"world.time":"傍晚","npc_小美.mood":"happy"},"inc":{"npc_小美.affection":3,"player.fatigue":5}}');
+    // v7.5.21：值类型纪律（配合解析端 schema 校验）——数值用 JSON 数字，枚举只取列表值，否则整块被拒
+    parts.push('- Value types are STRICT: numbers must be JSON numbers (never strings like "50"); enum fields (mood/relationship/season/bondage/pregnancy.state) only take the listed values; out-of-range numbers are rejected and the block bounces back');
     parts.push('');
 
     // 动态更新流程（只含开启模块的步骤）
@@ -2410,7 +2751,8 @@ function buildProtocol() {
     if (mods.npc_core) {
         parts.push('');
         parts.push('[IMPORTANT!!]【CHARACTER INIT】Criterion = the 【CURRENT WORLD STATE】 JSON above: any character appearing this turn (every character the Roleplay Expert is playing, plus random newcomers) NOT in the JSON → the STATE BLOCK of this turn MUST add full initialization; already in JSON → only inc/set updates; pure environment/narration opening with no characters → no init needed');
-        parts.push('- 初始化字段：name/race/gender/age/affection/mood/relationship'
+        // v7.5.21 D-三层性格模型：初始化要求三层——traits(性格天花板)/dispositions(关系)/pulse(情绪)；旧平铺 affection/mood/relationship 也接受（解析端自动转发）
+        parts.push('- 初始化字段：name/race/gender/age + traits 性格标签(至少2个,0-10程度,如 温柔:8 / 傲娇:3) + dispositions(affection好感30~50 / trust信任0~30 / relationship关系) + pulse(mood心情/excitement兴奋0)'
             + (mods.appearance ? '+appearance 外貌身材(' + (() => {
                 const segs = [];
                 if (groupOn('appearance', '外貌')) segs.push('发型/身高/肤色/脸型');
@@ -2435,6 +2777,8 @@ function buildProtocol() {
         if (mods.taming) initFit.push('调教/开发度按经历（不要无脑全0）；兽娘/有尾巴种族 taming.tail>0');
         initFit.push('初次见面好感30~50');
         parts.push('- 初始值符合角色设定：' + initFit.join('；'));
+        // v7.5.21 D-三层性格模型：情绪稳定规则（学自道渊 NPC 情绪稳定规则——治一轮剧情性格突变）
+        parts.push('【EMOTION STABILITY】性格稳定规则：traits 是性格天花板，登场后不可被事件改写（写了也会被忽略）；mood/affection/trust 变化必须符合剧情逻辑且循序渐进，禁止无铺垫的情绪突变/性格反转（如 calm 直接跳 love、温柔角色突然冷酷）；每轮状态块只更新剧情真正推动的变化，pulse 兴奋度每轮自动衰减（情绪自然回落）');
         parts.push('- 角色名：卡内未给出名字的角色（如「小师妹」）→ 自创一个名字并【全程固定】使用（npc_<名>、记忆 for 都用它）；严禁同一角色中途改名/换名/用别名，否则记忆会分裂！');
         // v7.5.4：示例按模块/组开关动态拼——关掉的模块/组（私密等）不出现在示例里，避免教 LLM 输出
         // v7.5.18：示例必须同时守「模块开关」+「组开关」——appearance 模块关时示例也不该带 appearance
@@ -2446,16 +2790,16 @@ function buildProtocol() {
                 if (groupOn('appearance', '身材')) Object.assign(exApp, { bust: '36D', hips: '蜜桃臀', legs: '细长美腿', feet: '玉足' });
                 if (groupOn('appearance', '私密')) Object.assign(exApp, { nipples: '内陷乳头', pubic: '白虎', pussy: '粉嫩小穴' });
             }
-            const exAppStr = Object.entries(exApp).map(([k, v]) => `"${k}":"${v}"`).join(',');
-            let ex = `{"add":{"npc_小美":{"name":"小美","race":"人类","gender":"女","age":31,"affection":35,"mood":"calm","relationship":"陌生"`;
-            if (exAppStr) ex += `,"appearance":{${exAppStr}}`;
-            if (mods.outfit) ex += `,"outfit":{"连衣裙":"on","丝袜":"on","内衣":"on"}`;
-            if (mods.sex_exp) ex += `,"sex":{"virgin":false}`;
-            if (mods.taming) ex += `,"taming":{"breasts":3,"pussy":3}`;
+            const exAppStr = Object.entries(exApp).map(([k, v]) => '"' + k + '":"' + v + '"').join(',');
+            let ex = '{"add":{"npc_小美":{"name":"小美","race":"人类","gender":"女","age":31,"traits":{"温柔":8,"端庄":6},"dispositions":{"affection":35,"trust":20,"relationship":"陌生"},"pulse":{"mood":"calm","excitement":0}';
+            if (exAppStr) ex += ',"appearance":{' + exAppStr + '}';
+            if (mods.outfit) ex += ',"outfit":{"连衣裙":"on","丝袜":"on","内衣":"on"}';
+            if (mods.sex_exp) ex += ',"sex":{"virgin":false}';
+            if (mods.taming) ex += ',"taming":{"breasts":3,"pussy":3}';
             ex += '}}';
             parts.push('- 示例：' + ex);
         }
-        parts.push('- 通用格式：{"add":{"npc_<角色名>":{"name":"<角色名>","gender":"女","affection":50,"mood":"calm"}}}（<角色名> 换成实际出场角色名）');
+        parts.push('- 通用格式：{"add":{"npc_<角色名>":{"name":"<角色名>","gender":"女","traits":{"温柔":7,"活泼":5},"dispositions":{"affection":40,"trust":10,"relationship":"陌生"},"pulse":{"mood":"calm","excitement":0}}}}（<角色名> 换成实际出场角色名；旧格式写 affection/mood/relationship 平铺也能解析）');
     }
 
     // 自定义字段（旧版 customFields 保持兼容）
@@ -3259,13 +3603,61 @@ function renderCustomNpcModule(cm, key, npc, colors, forCard) {
     return html;
 }
 
+/** v7.5.21 D-三层性格模型区块渲染：traits 只读 chips（🔒性格固定）/ dispositions 关系层 / pulse 情绪层（自动衰减） */
+function renderPersonality3Block(key, npc, colors) {
+    let html = '';
+    // ① traits：性格天花板（只读展示，不可被事件改写）
+    const tr = npc?.traits;
+    if (tr && typeof tr === 'object' && Object.keys(tr).length) {
+        html += `<div class="ws-subsec">${secTitleHtml('traits', key, '🧬', '性格', colors)}`;
+        if (expandedSections[key + '.traits'] !== false) {
+            html += `<div class="ws-traits">`;
+            for (const [k, v] of Object.entries(tr)) {
+                if (typeof v !== 'number') continue;
+                html += `<span class="ws-trait" title="性格天花板：登场时设定，剧情事件不可改写">${esc(k)} <b>${v}</b></span>`;
+            }
+            html += `<span class="ws-dim" style="font-size:10px">🔒 性格固定</span></div>`;
+        }
+        html += `</div>`;
+    }
+    // ② dispositions：关系信任层（随剧情漂移）
+    const d = npc?.dispositions;
+    if (d && typeof d === 'object') {
+        const trust = typeof d.trust === 'number' ? d.trust : undefined;
+        const rel2 = d.relationship !== undefined ? d.relationship : undefined;
+        html += `<div class="ws-subsec">${secTitleHtml('dispositions', key, '💞', '关系', colors)}`;
+        if (expandedSections[key + '.dispositions'] !== false) {
+            if (typeof trust === 'number') html += barHtml('信任', trust, 100, colors.progress);
+            if (rel2) html += `<span class="ws-tag">关系：${esc(rel2)}</span>`;
+        }
+        html += `</div>`;
+    }
+    // ③ pulse：情绪兴奋层（每轮自动衰减）
+    const p = npc?.pulse;
+    if (p && typeof p === 'object') {
+        const mk = p.mood !== undefined ? p.mood : undefined;
+        const ex = typeof p.excitement === 'number' ? p.excitement : undefined;
+        html += `<div class="ws-subsec">${secTitleHtml('pulse', key, '🌊', '情绪', colors)}`;
+        if (expandedSections[key + '.pulse'] !== false) {
+            if (mk && MOOD_EMOJI[mk]) html += `<span class="ws-tag">${MOOD_EMOJI[mk]} ${esc(mk)}</span>`;
+            if (typeof ex === 'number') html += barHtml('兴奋', ex, 100, colors.progress);
+            html += `<span class="ws-dim" style="font-size:10px">↺ 每轮自动衰减</span>`;
+        }
+        html += `</div>`;
+    }
+    return html;
+}
+
 function renderNpcCard(key, npc, colors, mods, forCard) {
     const name = npc.name || key.replace('npc_', '');
     const ch = characters?.[this_chid];
     const isMain = ch?.name && (ch.name === name || ch.name.includes(name) || name.includes(ch.name));
     const open = forCard ? true : (expandedChars[key] !== false);
-    const mood = npc.mood ? (MOOD_EMOJI[npc.mood] || '❔') : '';
-    const rel = npc.relationship ? `<span class="ws-rel">${esc(npc.relationship)}</span>` : '';
+    // v7.5.21 D-三层性格模型：三层优先读取（pulse.mood / dispositions.relationship），回退旧平铺字段
+    const moodKey = npcVal(npc, 'pulse', 'mood', 'mood');
+    const mood = moodKey ? (MOOD_EMOJI[moodKey] || '❔') : '';
+    const relKey = npcVal(npc, 'dispositions', 'relationship', 'relationship');
+    const rel = relKey ? `<span class="ws-rel">${esc(relKey)}</span>` : '';
 
     const npcAvatar = npc.avatar || (isMain && ch?.avatar && ch.avatar !== 'none'
         ? getThumbnailUrl('avatar', ch.avatar)
@@ -3291,13 +3683,14 @@ function renderNpcCard(key, npc, colors, mods, forCard) {
                 ${npc.gender ? `<span class="ws-tag">${esc(npc.gender)}</span>` : ''}
                 ${typeof npc.age === 'number' && npc.age > 0 ? `<span class="ws-tag">${esc(npc.age)}岁</span>` : ''}
             </div>
-            <span class="ws-npc-mood" title="${esc(npc.mood || '')}">${mood}</span>
+            <span class="ws-npc-mood" title="${esc(moodKey || '')}">${mood}</span>
         </div>`;
 
         if (!open) {
             // 折叠态：好感迷你条 + 🧠 记忆徽章（提示有记忆，展开看详情）
-            if (typeof npc.affection === 'number') {
-                html += `<div class="ws-minibar"><div class="ws-bar"><div class="ws-bar-fill" style="width:${Math.min(100, npc.affection)}%;background:${colors.affection}"></div></div><span class="ws-bar-val">${npc.affection}</span></div>`;
+            const affectionMini = npcVal(npc, 'dispositions', 'affection', 'affection');
+            if (typeof affectionMini === 'number') {
+                html += `<div class="ws-minibar"><div class="ws-bar"><div class="ws-bar-fill" style="width:${Math.min(100, affectionMini)}%;background:${colors.affection}"></div></div><span class="ws-bar-val">${affectionMini}</span></div>`;
             }
             try {
                 const memCount = typeof getCharacterMemoryCount === 'function' ? getCharacterMemoryCount(name) : 0;
@@ -3309,8 +3702,11 @@ function renderNpcCard(key, npc, colors, mods, forCard) {
     }
 
     html += `<div class="ws-secbody${forCard ? ' ws-card-secbody' : ''}">`;
-    if (typeof npc.affection === 'number') html += barHtml('好感', npc.affection, 100, colors.affection);
+    const affectionVal = npcVal(npc, 'dispositions', 'affection', 'affection');
+    if (typeof affectionVal === 'number') html += barHtml('好感', affectionVal, 100, colors.affection);
     if (typeof npc.hp === 'number') html += barHtml('气血', npc.hp, npc.hp_max || 100, colors.hp);
+    // v7.5.21 D-三层性格模型：traits/dispositions/pulse 区块（好感条已在上方，dispositions 区块显示信任/关系）
+    html += renderPersonality3Block(key, npc, colors);
 
     if (npc.cultivation) {
         if (typeof npc.cultivation === 'object') {
@@ -4607,6 +5003,7 @@ function showFormatErrorBubble(err) {
         'bad-inc': 'inc 值不是数字',
         'bad-del': 'del 格式错误',
         'bad-path': '路径格式错误',
+        'bad-value': '字段值非法',
         'chain-leak': '思维链侧漏',
         'init-incomplete': '角色初始化不完整',
     })[err?.reason] || '格式错误';
@@ -5071,7 +5468,7 @@ function renderDetachedCards(mods) {
         const isMain = ch?.name && (ch.name === name || ch.name.includes(name) || name.includes(ch.name));
         const npcAvatar = npc.avatar || (isMain && ch?.avatar && ch.avatar !== 'none' ? getThumbnailUrl('avatar', ch.avatar) : null);
         const npcEmoji2 = npc.avatarEmoji || (npc.gender === '男' ? '👨' : '👩');
-        const mood = npc.mood ? (MOOD_EMOJI[npc.mood] || '❔') : '';
+        const mood = npcVal(npc, 'pulse', 'mood', 'mood') ? (MOOD_EMOJI[npcVal(npc, 'pulse', 'mood', 'mood')] || '❔') : '';
         // 内容直接复用主面板角色卡排版（renderNpcCard forCard 模式：无外层/无 head，强制展开）
         card.innerHTML = `<div class="ws-npc-card-head">
             <span class="ws-avatar-click" data-npc-avatar-pick="${key}" title="点击换头像">${npcAvatar ? (!isImgKey(npcAvatar) ? `<img class="ws-avatar ws-avatar-sm" src="${esc(npcAvatar)}" alt="">` : `<img class="ws-avatar ws-avatar-sm" data-imgkey="${esc(npcAvatar)}" src="" alt="">`) : npcEmoji2}</span>
@@ -5083,7 +5480,7 @@ function renderDetachedCards(mods) {
             </div>
         </div>
         <div class="ws-npc-card-tags">
-            ${npc.relationship ? `<span class="ws-tag">${esc(npc.relationship)}</span>` : ''}
+            ${npcVal(npc, 'dispositions', 'relationship', 'relationship') ? `<span class="ws-tag">${esc(npcVal(npc, 'dispositions', 'relationship', 'relationship'))}</span>` : ''}
             ${npc.race ? `<span class="ws-tag">${esc(npc.race)}</span>` : ''}
             ${npc.gender ? `<span class="ws-tag">${esc(npc.gender)}</span>` : ''}
             ${typeof npc.age === 'number' && npc.age > 0 ? `<span class="ws-tag">${esc(npc.age)}岁</span>` : ''}
@@ -5539,7 +5936,7 @@ function ensureStateBlockStripRegex() {
             scriptName: '[WorldState] 上下文剥离状态块',
             disabled: false,
             runOnEdit: true,
-            findRegex: '/```json\\s*(?=\\{\\s*"(?:set|inc|add|del|memory|summary)"|\\{\\s*\\})[\\s\\S]*?```/g',
+            findRegex: '/```json\\s*(?=\\{\\s*"(?:set|inc|add|del|memory|summary)"|\\{\\s*\\}|\\[\\s*\\{)[\\s\\S]*?```/g',
             replaceString: '',
             trimStrings: [],
             placement: [2],
@@ -5556,15 +5953,15 @@ function ensureStateBlockStripRegex() {
     }
 }
 
-/** 隐藏聊天里的状态块（替代角色卡正则：自动隐藏 ```json {set/inc/add/del/memory} 块） */
+/** 隐藏聊天里的状态块（替代角色卡正则：自动隐藏 ```json {set/inc/add/del/memory} 块 + JSONPatch 数组块） */
 function hideStateBlocks(msgId) {
     try {
         const el = document.querySelector(`.mes[mesid="${msgId}"]`);
         if (!el) return;
         el.querySelectorAll('pre').forEach(pre => {
             const txt = (pre.textContent || '').trim();
-            // 状态块+记忆块+总结块：有操作字段 或 空对象 {}（LLM 无变化时输出）
-            if (txt.startsWith('{') && (/"(set|inc|add|del|memory|summary)"/.test(txt) || /^\{\s*\}$/.test(txt))) {
+            // 状态块+记忆块+总结块：有操作字段 或 空对象 {} 或 JSONPatch 数组块（LLM 无变化时输出）
+            if (isStateBlockText(txt)) {
                 pre.style.display = 'none';
             }
         });
@@ -5574,7 +5971,7 @@ function hideAllStateBlocks() {
     try {
         document.querySelectorAll('#chat .mes pre').forEach(pre => {
             const txt = (pre.textContent || '').trim();
-            if (txt.startsWith('{') && (/"(set|inc|add|del|memory|summary)"/.test(txt) || /^\{\s*\}$/.test(txt))) {
+            if (isStateBlockText(txt)) {
                 pre.style.display = 'none';
             }
         });
@@ -5600,7 +5997,8 @@ function setupStreamingBlockHider() {
                 for (const pre of pres) {
                     const txt = (pre.textContent || '').trim();
                     // v7.5.11：加 ws-streaming class（CSS 内容透明+压高+覆盖「⏳ 状态更新中…」），不再 visibility:hidden 留大空白
-                    if (txt.startsWith('{')) {
+                    // v7.5.21 A-JSONPatch：数组块 [ 开头同样宽松隐藏（生成结束 restoreAndRehideBlocks 严格重判）
+                    if (txt.startsWith('{') || txt.startsWith('[')) {
                         pre.classList.add('ws-streaming');
                         // v7.5.13：同一条消息内多个状态块（协议输出状态/记忆/总结三个 JSON 块）——
                         // CSS 兄弟选择器在 ST 渲染结构下不可靠，直接 JS 内联隐藏后续块，只留第一个提示条

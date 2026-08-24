@@ -224,6 +224,15 @@
 }
 .ws-subsec-title { font-weight: 600; color: var(--ws-text-sub, #b8b2d6); font-size: var(--ws-fs-sub, 12.5px); margin-bottom: 4px; }
 
+/* v7.5.21 D-三层性格模型：traits 性格标签 chips（只读，🔒 性格固定） */
+.ws-traits { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ws-trait {
+    background: color-mix(in srgb, var(--ws-accent, #7c5cff) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ws-accent, #7c5cff) 35%, transparent);
+    border-radius: 8px; padding: 1px 8px; font-size: 11px; color: var(--ws-text-body, #e8e6f2);
+}
+.ws-trait b { color: var(--ws-accent, #7c5cff); font-weight: 700; }
+
 /* 进度条 */
 .ws-bar-row { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
 .ws-bar-label { width: 32px; color: var(--ws-text-sub, #a8a3c4); font-size: 11.5px; flex-shrink: 0; }
