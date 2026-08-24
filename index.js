@@ -1088,11 +1088,14 @@ function autoCompletePlayerGender(changes) {
     changes.push({ path: 'player.period', op: 'set', value: '正常' });
 }
 
-/** 应用单个 JSONPatch 操作 → changes（数组下标越界钳制尾部；move/copy 深拷贝；test 不拦截） */
+/** 应用单个 JSONPatch 操作 → changes（数组下标越界钳制尾部；move/copy 深拷贝；test 不拦截）
+ *  path 兼容两种格式：RFC6902 指针（/player/hp）或点号路径（player.hp——extractDiff 产物直接喂） */
 function applyJsonPatchOp(op) {
     const changes = [];
     if (!op || typeof op !== 'object' || !JSONPATCH_OPS.includes(op.op)) return changes;
-    const path = jsonPointerToDot(op.path);
+    const path = String(op.path || '').startsWith('/')
+        ? (jsonPointerToDot(op.path) || '')
+        : String(op.path || '');
     if (!path) return changes;   // 根 "/" 或非法指针忽略
     if (isPlayerNpcPath(path)) { console.warn('[WorldState] ⚠️ 拦截玩家名NPC路径:', path); return changes; }
     const t = resolvePatchTarget(path, true);
@@ -1159,7 +1162,9 @@ function applyJsonPatchOp(op) {
             break;
         }
         case 'move': {
-            const from = jsonPointerToDot(op.from);
+            const from = String(op.from || '').startsWith('/')
+                ? (jsonPointerToDot(op.from) || '')
+                : String(op.from || '');
             if (!from || isPlayerNpcPath(from)) break;
             const src = resolvePatchTarget(from, false);
             if (!src) break;
@@ -1174,7 +1179,9 @@ function applyJsonPatchOp(op) {
             break;
         }
         case 'copy': {
-            const from = jsonPointerToDot(op.from);
+            const from = String(op.from || '').startsWith('/')
+                ? (jsonPointerToDot(op.from) || '')
+                : String(op.from || '');
             if (!from || isPlayerNpcPath(from)) break;
             const src = resolvePatchTarget(from, false);
             if (!src) break;
@@ -2733,6 +2740,8 @@ function buildProtocol() {
     parts.push('Four operations: set=overwrite value / inc=increment (negative = decrease) / add=counter or object (full init of new NPC) / del=delete field or entity');
     parts.push('- State block format is FIXED: the four operation keys are top-level siblings, each appearing exactly once; all paths use dot notation (npc_小美.affection); merge all fields of the same operation into one object');
     parts.push('- Example: {"set":{"world.time":"傍晚","npc_小美.mood":"happy"},"inc":{"npc_小美.affection":3,"player.fatigue":5}}');
+    // v7.5.21 A-JSONPatch：状态块也接受 RFC6902 JSONPatch 数组格式（MVU 生态卡/预设直接输出可用）
+    parts.push('- JSONPatch (RFC6902) array format is ALSO accepted as the state block: [{"op":"replace","path":"/world/time","value":"傍晚"},{"op":"add","path":"/inventory/-","value":{"name":"药草","qty":3}},{"op":"remove","path":"/effects/poison"}] — paths are /-separated; ops: add/remove/replace/move/copy/test; use it when your card/preset instructs JSONPatch');
     // v7.5.21：值类型纪律（配合解析端 schema 校验）——数值用 JSON 数字，枚举只取列表值，否则整块被拒
     parts.push('- Value types are STRICT: numbers must be JSON numbers (never strings like "50"); enum fields (mood/relationship/season/bondage/pregnancy.state) only take the listed values; out-of-range numbers are rejected and the block bounces back');
     parts.push('');
