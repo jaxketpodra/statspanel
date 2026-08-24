@@ -14,8 +14,9 @@
 | v7.5.11-13 | 流式状态块裸露/闪烁/三提示条/露代码 | display:none 抖滚动→visibility 大空白→hljs 覆盖 code 颜色→兄弟选择器在 ST 结构下不可靠 | ✅ |
 | v7.5.14 | 记忆展开状态 key 漂移 | toggle 记录「⭐示例角色」vs 渲染读「示例角色」（主角卡 ⭐ 前缀）→ 每次重渲染折叠 | ✅ |
 | v7.5.19 | 模型整轮不更新状态（输出空 {} / memory-only 块糊弄） | 无「每轮必更字段」清单，空块格式校验合法 | ✅ v7.5.19 加 MANDATORY UPDATE 清单 + detectMandatoryMissing 软提示 |
-| v7.5.19 | 隐私回归：v7.5.16 双角色示例用「咪咪」（RP 角色名） | 示例名违反红线（应通用名） | ✅ v7.5.19 改「示例角色」 |
+| v7.5.19 | 隐私回归：v7.5.16 双角色示例用 RP 角色名 | 示例名违反红线（应通用名） | ✅ v7.5.19 改「示例角色」 |
 | v7.5.19 | loadState IDB 异步竞态覆盖新聊天状态（会话串档点） | 状态存 IndexedDB 时，`IMG_DB.getState(chatId)` 异步回包无 chatId 校验——快速切聊天时旧聊天回包晚到，覆盖新聊天 worldState（多场景快速切换 = 串档） | ✅ v7.5.19 回包时校验 `getCurrentChatId() === reqChatId`，过期结果丢弃 |
+| v7.5.20 | JSON 状态块留在消息里，下一轮进上下文（污染+费token） | 状态块 ```` ```json {...} ``` ```` 只做 DOM 隐藏（hideStateBlocks），prompt 组装时整块进上下文 | ✅ v7.5.20 学道渊正则：内置 ST 全局正则（promptOnly+runOnEdit+placement=AI_OUTPUT）从 prompt 剥离，显示层 CSS 不动 |
 
 ## 二、本次审查新发现
 

@@ -14,7 +14,9 @@ import {
     name1,
     getThumbnailUrl,
     getRequestHeaders,
+    saveSettingsDebounced,
 } from '../../../../script.js';
+import { extension_settings } from '../../../../scripts/extensions.js';
 import { user_avatar } from '../../../../scripts/personas.js';
 import { system_message_types } from '../../../../scripts/system-messages.js';
 import { initMemory, processMemoryMessage, renderMemoryView, manualSummarize, getCharacterMemoryHtml, getCharacterMemoryCount, getMemCap, getLastMemError, addStrongMemory, getSummaryTrigger, getMemorySnapshot, restoreMemorySnapshot, takeHiddenRanges, restoreHiddenRanges, getLastHiddenByMes, clearLastHiddenByMes } from './memory-engine.js';
@@ -5519,6 +5521,41 @@ function ensureResizeHandle() {
     document.addEventListener('mouseup', () => { if (rz) { rz = null; saveSettings(); } });
 }
 
+// ============================================================
+// C-上下文剥离（2026-08-24 学自道渊正则）：
+// 状态块 ```json {...} ``` 留在消息里 → 下一轮进上下文（污染+费token）。
+// 内置一条 ST 全局正则（promptOnly+runOnEdit，placement=AI_OUTPUT）：
+//   prompt 组装时把状态块从消息文本剥离（不进上下文），显示层不动（CSS 已隐藏）。
+// 注册到 extension_settings.regex（幂等：按固定 id 检查，已存在不重复加）。
+// ============================================================
+const WS_STRIP_REGEX_ID = 'ws-stateblock-strip';
+
+function ensureStateBlockStripRegex() {
+    try {
+        const list = extension_settings.regex || (extension_settings.regex = []);
+        if (list.some(r => r && r.id === WS_STRIP_REGEX_ID)) return;   // 已注册（幂等）
+        list.push({
+            id: WS_STRIP_REGEX_ID,
+            scriptName: '[WorldState] 上下文剥离状态块',
+            disabled: false,
+            runOnEdit: true,
+            findRegex: '/```json\\s*(?=\\{\\s*"(?:set|inc|add|del|memory|summary)"|\\{\\s*\\})[\\s\\S]*?```/g',
+            replaceString: '',
+            trimStrings: [],
+            placement: [2],
+            substituteRegex: 0,
+            minDepth: null,
+            maxDepth: null,
+            markdownOnly: false,
+            promptOnly: true,
+        });
+        saveSettingsDebounced();
+        console.warn('[WorldState] 🧹 已内置上下文剥离正则（状态块不再进上下文）');
+    } catch (e) {
+        console.warn('[WorldState] 上下文剥离正则注册失败（无害）:', e.message);
+    }
+}
+
 /** 隐藏聊天里的状态块（替代角色卡正则：自动隐藏 ```json {set/inc/add/del/memory} 块） */
 function hideStateBlocks(msgId) {
     try {
@@ -5831,6 +5868,8 @@ function makeHoverTip(el) {
 }
 
 function init() {
+    // C-上下文剥离：内置 ST 正则，状态块不进上下文（学自道渊，幂等注册）
+    ensureStateBlockStripRegex();
     // v6.5：看板娘 hover 解说
     setupToggleHoverTips();
     // v5.8：点击音效
