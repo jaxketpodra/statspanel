@@ -1501,6 +1501,68 @@ function extractDiff(text) {
 }
 
 // ============================================================
+// v7.5.19 强制字段缺失检测（学自道渊 mvu_update「强制更新提醒」）
+// ============================================================
+/** 检测状态块是否缺「每轮必更字段」（时间/地点/在场角色）。
+ *  纯软提示：格式合法但字段缺失 → 返回缺失清单，不拦截状态应用。
+ *  事件触发类字段（player.* 金钱/体力/好感等「剧情有变必更」）无法静态判定是否该变，靠提示词声明，不在此检测。
+ *  @returns {string[]} 缺失字段清单（空数组 = 合规）
+ */
+function detectMandatoryMissing(diff, mesText) {
+    const missing = [];
+    if (!diff || typeof diff !== 'object') return missing;
+    const mods = enabledModules();
+    // 空状态块：无任何 set/inc/add/del 操作（memory-only 块也算）——最严重，直接报
+    const hasAnyOp = (diff.set && Object.keys(diff.set).length)
+        || (diff.inc && Object.keys(diff.inc).length)
+        || (diff.add && Object.keys(diff.add).length)
+        || (diff.del && (Array.isArray(diff.del) ? diff.del.length : Object.keys(diff.del).length));
+    if (!hasAnyOp) {
+        missing.push('空状态块（无任何字段更新）');
+        return missing;
+    }
+    // 时间每轮必更（v7.5.17 已强制 TIME MUST ADVANCE，这里解析端兜底检测）
+    if (mods.world && groupOn('world', '时间')) {
+        const hasTime = (diff.set && 'world.time' in diff.set) || (diff.inc && 'world.time' in diff.inc);
+        if (!hasTime) missing.push('时间');
+    }
+    // 地点每轮必写（即使没移动也要 set 当前地点——防止整轮只更新角色不碰世界）
+    if (mods.world && groupOn('world', '地点')) {
+        const hasLoc = (diff.set && 'world.location' in diff.set) || (diff.inc && 'world.location' in diff.inc);
+        if (!hasLoc) missing.push('地点');
+    }
+    // 在场角色至少更新一个属性：正文提到「已登记 NPC」但状态块没动它 → 报缺（新角色 init 走 add，天然不误报）
+    if (mods.npc_core && mesText) {
+        const touchedNpc = new Set();
+        for (const op of ['set', 'inc', 'add']) {
+            if (!diff[op] || typeof diff[op] !== 'object') continue;
+            for (const p of Object.keys(diff[op])) {
+                const head = String(p).split('.')[0];
+                if (head.startsWith('npc_')) touchedNpc.add(head);
+            }
+        }
+        // del 也算更新（删除角色/字段 = 处理过该角色）
+        if (diff.del) {
+            const dels = Array.isArray(diff.del) ? diff.del : Object.keys(diff.del);
+            for (const p of dels) {
+                const head = String(p).split('.')[0];
+                if (head.startsWith('npc_')) touchedNpc.add(head);
+            }
+        }
+        const presentNpc = [];
+        for (const [key, val] of Object.entries(worldState || {})) {
+            if (!key.startsWith('npc_') || !val || typeof val !== 'object') continue;
+            const nm = val.name;
+            if (nm && String(nm).length >= 2 && mesText.includes(String(nm)) && !touchedNpc.has(key)) {
+                presentNpc.push(nm);
+            }
+        }
+        if (presentNpc.length) missing.push('在场角色未更新(' + presentNpc.slice(0, 3).join('、') + ')');
+    }
+    return missing;
+}
+
+// ============================================================
 // v7.3 状态块格式校验（用户需求：格式不对 → 看板娘弹气泡+重新生成；对才更新状态/记忆）
 // ============================================================
 /** 校验一条 AI 消息的状态块格式。
@@ -1968,6 +2030,9 @@ function onMessageReceived(chatId) {
         renderPanel();
         return;
     }
+    // v7.5.19：强制字段缺失检测（学自道渊 mvu_update）——格式合法但缺每轮必更字段 → 软提示不拦截
+    // 首条消息跳过（开场白无状态块正常）；swipe/regenerate 静默场景下面统一处理
+    const mandatoryMissing = hasUserBefore ? detectMandatoryMissing(diff, lastMes.mes) : [];
     try {
         lastChanges = applyDiff(diff);
         saveState();
@@ -2004,6 +2069,12 @@ function onMessageReceived(chatId) {
     } else {
         announceChanges(lastChanges);
         lastChanges.forEach(c => pushUpdateLog(c));
+        // v7.5.19：缺强制字段 → 气泡软提示 + 日志（播报照常，只加提醒）
+        if (mandatoryMissing.length) {
+            console.warn('[WorldState] ⚠️ 状态块缺强制字段:', mandatoryMissing.join('、'));
+            showMandatoryHintBubble(mandatoryMissing);
+            pushUpdateLog({ ts: Date.now(), who: '⚙️', action: '⚠️ 缺字段', detail: mandatoryMissing.join('、') });
+        }
     }
     renderPanel();
 }
@@ -2257,6 +2328,20 @@ function buildProtocol() {
     parts.push('【UPDATE FLOW】' + steps.join('; '));
     parts.push('');
 
+    // v7.5.19：强制更新清单——学自道渊 mvu_update：列明每轮必更字段，防模型输出空 {} 整轮偷懒
+    // （用户实测：模型可整轮只输出 memory/空块，状态完全不动；清单=提示词强制+解析端检测兜底）
+    {
+        const mand = [];
+        if (mods.world) {
+            if (groupOn('world', '时间')) mand.push('world.time 每轮必更（推进，禁连续两轮同一时间）');
+            if (groupOn('world', '地点')) mand.push('world.location 每轮必写当前地点');
+        }
+        if (mods.npc_core) mand.push('在场角色至少更新一个属性（mood/affection/relationship…，每轮对话角色必更）');
+        if (mods.player) mand.push('player.* 关键属性（money/体力/好感…）剧情有变必更');
+        if (mand.length) parts.push('【MANDATORY UPDATE】🈲禁止输出空 {} 或仅 memory 块！每轮状态块必须包含：' + mand.join('；'));
+        parts.push('');
+    }
+
     // 各模块规则（按需注入）——参考资料性质，普通陈述不占注意力标记
     if (mods.world) {
         parts.push('【WORLD RULES】' + filterProtocolByGroups('world', MODULES.world.protocol));
@@ -2422,7 +2507,7 @@ function buildProtocol() {
     parts.push('- New character FIRST appearance (added to world state this turn) → initialize their memory in the SAME turn: 身份锚点 (称呼/关系/第一印象) at minimum — otherwise they will be a stranger every time they reappear');
     parts.push('- 事件叙事 when 必须用当前世界状态的准确时间（状态栏 ⏳ 显示什么就写什么：如 "第3日 辰时"/"8月13日 周二 上午10:30"）；🈲禁止「某日清晨」「晨时」这类模糊时间！');
     parts.push('- Example (single): {"memory":{"for":"小美","json":{"身份锚点":{"称呼":"桃桃","关系":"恋人","禁忌":[]},"事件叙事":[{"when":"8/13","what":"灯会告白","importance":5}],"情感纹理":{"基线":"和他在一起安心"},"知识图谱":{"喜好":"桂花糕"},"未完成":["陪她看烟火"]}}}');
-    parts.push('- Example (multi-char, same message = multiple separate blocks): ```json {"memory":{"for":"咪咪","json":{"身份锚点":{"称呼":"主人","关系":"同住"},"事件叙事":[{"when":"第1日 辰时","what":"主人带我出门找小美玩","importance":3}]}}} ``` + ```json {"memory":{"for":"小美","json":{"身份锚点":{"称呼":"咪咪的邻居","关系":"初次见面"},"事件叙事":[{"when":"第1日 辰时","what":"咪咪带主人来我家玩","importance":2}]}}} ```');
+    parts.push('- Example (multi-char, same message = multiple separate blocks): ```json {"memory":{"for":"示例角色","json":{"身份锚点":{"称呼":"主人","关系":"同住"},"事件叙事":[{"when":"第1日 辰时","what":"主人带我出门找小美玩","importance":3}]}}} ``` + ```json {"memory":{"for":"小美","json":{"身份锚点":{"称呼":"示例角色的邻居","关系":"初次见面"},"事件叙事":[{"when":"第1日 辰时","what":"示例角色带主人来我家玩","importance":2}]}}} ```');
     parts.push(`- Memory capacity limit: ${getMemCap()} chars TOTAL across all characters (excluding JSON syntax); multi-char scenes: keep side characters concise, drop lowest importance first`);
     parts.push('- If the user directly says 「记住xxx」 the extension already recorded it — do NOT write it again');
     const memErr = getLastMemError();
@@ -4549,6 +4634,34 @@ function showFormatErrorBubble(err) {
     };
     // v7.4.1：报错气泡「一直存在」——不自动消失，等用户点按钮（用户：存在时间不够）
     // 只有用户点 重新生成/忽略 才收；新格式错误出现时由 showFormatErrorBubble 开头统一清旧
+}
+
+/** v7.5.19：强制字段缺失提示气泡——软提示（非报错）：格式合法但缺「每轮必更字段」时弹一下提醒。
+ *  与 showFormatErrorBubble 的区别：不拦截、不重新生成按钮、自动消失——只是告诉用户这轮状态没更新全。
+ *  防重复：同一消息引用只弹一次（__wsLastMandatoryHint）。 */
+let __wsLastMandatoryHint = null;
+function showMandatoryHintBubble(missing) {
+    const lastMes = chat[chat.length - 1];
+    if (lastMes && __wsLastMandatoryHint === lastMes) return;
+    __wsLastMandatoryHint = lastMes;
+    const toggle = document.getElementById('ws-toggle');
+    if (!toggle) return;
+    // 清旧普通气泡（跳过报错气泡——格式错误提示优先级更高）
+    document.querySelectorAll('.ws-bubble:not(.ws-bubble-error)').forEach(b => b.remove());
+    stopBubbleFollow();
+    const bubble = document.createElement('div');
+    bubble.className = 'ws-bubble';
+    bubble.innerHTML = `
+        <div class="ws-bubble-line">⚠️ 状态块缺字段：${esc(missing.join('、'))}</div>
+        <div class="ws-bubble-line ws-bubble-err-detail">下轮请补全这些更新（时间/地点/在场角色属性）</div>`;
+    document.body.appendChild(bubble);
+    attachBubbleFollow(bubble, toggle);
+    requestAnimationFrame(() => bubble.classList.add('ws-bubble-show'));
+    setTimeout(() => {
+        bubble.classList.remove('ws-bubble-show');
+        stopBubbleFollow();
+        setTimeout(() => bubble.remove(), 400);
+    }, 4200);
 }
 
 /** v7.3：触发 ST 重新生成——优先模拟点击 ST 的重新生成按钮（走完整逻辑：删旧消息+重生成，快照回退自动恢复状态）
