@@ -167,6 +167,11 @@ const DEFAULT_SETTINGS = {
     worldType: 'auto',          // auto | xianxia | urban | apocalypse | fantasy | wuxia | scifi | palace | academy | modern | generic
     playerGender: 'auto',       // auto | male | female
     formatCheck: 'strict',      // v7.3 状态块格式校验：strict（全查）/ loose（只查有无状态块）/ off（关闭）
+    d20: {                      // v7.5.22 D20检定模式（学自MVU规则引擎）：关键判定掷骰由解析端生成/校验，模型不可手滑
+        on: false,              // 总开关（设置→常规→D20检定）
+        defaultDC: 12,          // 模型未给 DC 时的默认难度
+        minDC: 5, maxDC: 25,    // DC 锁定范围（越界钳制）
+    },
     fieldGroups: { appearance: { '私密': false } },   // v7.5 组级字段开关：undefined=开，false=关；NSFW 组默认关
     modules: {
         world: true,            // 世界信息
@@ -444,6 +449,8 @@ const UPDATE_LOG_MAX = 60;
 let schema = {};
 let uiConfig = {};
 let lastChanges = [];
+let lastCheckResult = null;   // v7.5.22 D20检定结果（解析端掷骰产出，下一轮注入【CHECK RESULT】）
+let __wsLastCheckTs = 0;      // v7.5.22 检定结果播报防重（同一条结果只播一次）
 let panelVisible = false;
 let settingsOpen = false;
 let settingsTab = 'appearance';   // 设置页签：appearance | modules | storage | memory
@@ -1559,6 +1566,12 @@ function applyDiff(diff) {
     for (const op of (diff.patch || [])) {
         changes.push(...applyJsonPatchOp(op));
     }
+    // v7.5.22：D20检定——解析端掷骰（学自MVU规则引擎：DC锁定 + d20 由解析端生成/校验，模型不可自行脑补成败）
+    if (diff.check && settings.d20 && settings.d20.on) {
+        const res = rollD20Check(diff.check);
+        lastCheckResult = res;
+        changes.push({ path: 'check', op: 'check', value: res });
+    }
     ensureNpcDefaults(); // 新实体补齐模块字段
     // 状态更新自动解除隐藏：LLM 更新了角色 → 卡片重新显示
     for (const c of changes) {
@@ -1570,6 +1583,35 @@ function applyDiff(diff) {
         }
     }
     return changes;
+}
+
+/** v7.5.22：D20检定掷骰——解析端唯一真随机源（学自MVU规则引擎）；DC锁定（默认/钳制），天然20必成、天然1必败 */
+function rollD20Check(c) {
+    const cfg = settings.d20 || {};
+    const who = (c && typeof c.who === 'string' && c.who) ? c.who : '未指定';
+    const skill = (c && typeof c.skill === 'string' && c.skill) ? c.skill : '检定';
+    const reason = (c && typeof c.reason === 'string' && c.reason) ? c.reason : '';
+    let dc = Number(c && c.dc);
+    if (!Number.isFinite(dc)) dc = Number(cfg.defaultDC) || 12;
+    const lo = Number(cfg.minDC), hi = Number(cfg.maxDC);
+    if (Number.isFinite(lo)) dc = Math.max(lo, dc);
+    if (Number.isFinite(hi)) dc = Math.min(hi, dc);
+    let mod = Number(c && c.mod);
+    if (!Number.isFinite(mod)) mod = 0;
+    const roll = 1 + Math.floor(Math.random() * 20);   // 1~20
+    const total = roll + mod;
+    const nat = roll === 20 ? 'critical' : (roll === 1 ? 'fumble' : null);
+    const pass = nat === 'critical' ? true : (nat === 'fumble' ? false : total >= dc);
+    return { ts: Date.now(), who, skill, reason, dc, mod, roll, total, nat, pass };
+}
+
+/** 检定结果 → 人话（注入【CHECK RESULT】 + 📜记录） */
+function formatCheckResult(r) {
+    if (!r) return '';
+    const whoTxt = r.who === 'player' ? '玩家' : r.who;
+    const natTxt = r.nat === 'critical' ? '（天然20·大成功）' : (r.nat === 'fumble' ? '（天然1·大失败）' : '');
+    const modTxt = r.mod ? (r.mod > 0 ? '+' + r.mod : String(r.mod)) : '';
+    return `${whoTxt} ${r.skill}检定：d20[${r.roll}]${modTxt}=${r.total} vs DC${r.dc} → ${r.pass ? '✅成功' : '❌失败'}${natTxt}${r.reason ? '（' + r.reason + '）' : ''}`;
 }
 
 /** 提取最后一个 ```json {...} ``` 块 */
@@ -1728,6 +1770,13 @@ function extractDiff(text) {
             } else if (key === 'summary') {
                 sawAnyJson = true;   // v7.4.4：summary 块合法（总结引擎自行解析）——原代码不认识它，每次都打「⚠️忽略无法识别的顶层键」噪音
                 // 交给 summary 引擎从原文解析，这里跳过
+            } else if (key === 'check') {
+                // v7.5.22：D20检定——合并进 diff.check 交 applyDiff 掷骰（解析端生成/校验）
+                sawAnyJson = true;
+                try {
+                    const v = JSON.parse(valueText.replace(/,\s*([}\]])/g, '$1'));
+                    merged.check = v;   // 原样存（含非对象——格式合法性由 validateStateBlock 把关，防手滑）
+                } catch (e) { console.warn('[WorldState] check 检定解析失败:', e.message); }
             } else {
                 // A1：嵌套格式扁平化 {"world":{"set":{...}}} → set 的 world.* 路径
                 try {
@@ -1817,6 +1866,10 @@ function detectMandatoryMissing(diff, mesText) {
             }
         }
         if (presentNpc.length) missing.push('在场角色未更新(' + presentNpc.slice(0, 3).join('、') + ')');
+    }
+    // v7.5.22：D20模式——正文提到检定/掷骰但状态块没带 check → 软提示（「关键判定强制走检定」的解析端兜底）
+    if (settings.d20 && settings.d20.on && mesText && !diff.check && /检定|掷骰|骰子|roll|d20/i.test(mesText)) {
+        missing.push('正文提到检定但状态块缺 check 键（关键判定必须走检定）');
     }
     return missing;
 }
@@ -2026,7 +2079,7 @@ function validateStateBlock(mesText) {
     const diff = extractDiff(text);
     if (!diff) return { ok: false, reason: 'bad-json', detail: '状态块 JSON 解析失败（可能是括号不配对/内容截断）' };
     // 操作键合法性——直接解析原始 JSON 顶层键（extractDiff 会把未知键当嵌套忽略，这里补抓）
-    const ALLOWED_OPS = ['set', 'inc', 'add', 'del', 'memory', 'summary'];
+    const ALLOWED_OPS = ['set', 'inc', 'add', 'del', 'memory', 'summary'].concat((settings.d20 && settings.d20.on) ? ['check'] : []);
     try {
         const rawBlock = text.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
         if (rawBlock) {
@@ -2035,7 +2088,7 @@ function validateStateBlock(mesText) {
                 const rawKeys = Object.keys(rawObj);
                 // 未知顶层键（且不是嵌套格式 world/summary 这类容器）→ 报错。合法嵌套：键值里含 OPS
                 const unknown = rawKeys.filter(k => !ALLOWED_OPS.includes(k) && !(rawObj[k] && typeof rawObj[k] === 'object' && Object.keys(rawObj[k]).some(sk => ALLOWED_OPS.includes(sk))));
-                if (unknown.length) return { ok: false, reason: 'bad-op', detail: `未知操作键: ${unknown.join(', ')}（只允许 set/inc/add/del/memory/summary）` };
+                if (unknown.length) return { ok: false, reason: 'bad-op', detail: `未知操作键: ${unknown.join(', ')}（只允许 ${ALLOWED_OPS.join('/')}）` };
             }
         }
     } catch (e) { /* 原始解析失败——extractDiff 已处理，忽略 */ }
@@ -2113,6 +2166,18 @@ function validateStateBlock(mesText) {
             return { ok: false, reason: 'init-incomplete', detail: `新角色初始化不完整: ${missingList.join('、')}（初始化必须含 name/gender/age/race + 外貌身材写全 + affections 四项）` };
         }
     }
+    // v7.5.22：D20检定 check 格式校验——关键判定必须走检定，格式错 → 报错重新生成（模型不可手滑）
+    if (settings.d20 && settings.d20.on && diff.check !== undefined) {
+        const ck = diff.check;
+        const ckErr = [];
+        if (!ck || typeof ck !== 'object' || Array.isArray(ck)) ckErr.push('check 必须是对象 {"who":"npc_角色名或player","skill":"检定名","dc":难度,"mod":加值}');
+        else {
+            if (typeof ck.who !== 'string' || !ck.who) ckErr.push('check.who 缺失（谁在检定：npc_角色名 或 player）');
+            if (ck.dc !== undefined && (typeof ck.dc !== 'number' || Number.isNaN(ck.dc) || ck.dc < 1 || ck.dc > 30)) ckErr.push('check.dc 必须是 1~30 的数字');
+            if (ck.mod !== undefined && (typeof ck.mod !== 'number' || Number.isNaN(ck.mod))) ckErr.push('check.mod 必须是数字（可负）');
+        }
+        if (ckErr.length) return { ok: false, reason: 'bad-check', detail: ckErr.join('；') };
+    }
     return { ok: true };
 }
 
@@ -2139,6 +2204,7 @@ let __wsRegenerating = false;  // v7.4.5：regenerate 标记——删消息后�
 async function onSwiped(mesId) {
     try {
         __wsSwipingMesId = mesId;   // 记录 swipe 目标，供 onMessageReceived 静默
+        lastCheckResult = null;      // v7.5.22：回滚后上一轮检定结果作废（对应消息已消失，防止注入过期结果）
         setTimeout(() => { if (__wsSwipingMesId === mesId) __wsSwipingMesId = null; }, 30000);   // 30s 窗后清除
         // 回滚：整份快照（状态+记忆+隐藏楼层）优先，msgSnapshots/preGenState 兜底
         const full = snapshots.get(mesId);
@@ -2237,6 +2303,7 @@ function onMessageDeleted(chatLen) {
     try {
         // v7.4.5：regenerate 标记——删消息后紧跟的新生成要静默（用户：重新生成也播报更新，误导）
         __wsRegenerating = true;
+        lastCheckResult = null;   // v7.5.22：重新生成后上一轮检定结果作废（对应消息已消失）
         setTimeout(() => { __wsRegenerating = false; }, 30000);   // 30s 窗后清除（防误吞后续正常消息）
         // 整份快照优先：chatLen = 被删消息 index（兜底 lastAiMesId——新卡第一轮 chatLen 可能对不上）
         const full = snapshots.get(chatLen) || snapshots.get(lastAiMesId);
@@ -2499,6 +2566,13 @@ function onMessageReceived(chatId) {
             console.warn('[WorldState] ⚠️ 情绪突变提醒:', emotionJumps.join('；'));
             showMandatoryHintBubble(emotionJumps);
             pushUpdateLog({ ts: Date.now(), who: '⚙️', action: '⚠️ 情绪突变', detail: emotionJumps.join('；') });
+        }
+        // v7.5.22：D20检定结果 → 📜记录 + 看板娘播报（同一条结果只播一次）
+        if (lastCheckResult && lastCheckResult.ts !== __wsLastCheckTs) {
+            __wsLastCheckTs = lastCheckResult.ts;
+            const rtxt = formatCheckResult(lastCheckResult);
+            pushUpdateLog({ ts: Date.now(), who: '🎲', action: '检定', detail: rtxt });
+            try { showTalkBubble('🎲 ' + rtxt); } catch (e) { }
         }
     }
     renderPanel();
@@ -2768,6 +2842,18 @@ function buildProtocol() {
         if (mods.npc_core) mand.push('在场角色至少更新一个属性（mood/affection/relationship…，每轮对话角色必更）');
         if (mods.player) mand.push('player.* 关键属性（money/体力/好感…）剧情有变必更');
         if (mand.length) parts.push('【MANDATORY UPDATE】🈲禁止输出空 {} 或仅 memory 块！每轮状态块必须包含：' + mand.join('；'));
+        parts.push('');
+    }
+
+    // v7.5.22：D20检定模式——学自MVU规则引擎：关键判定不许模型脑补结果，掷骰由解析端生成/校验（DC锁定）
+    if (settings.d20 && settings.d20.on) {
+        const d20c = settings.d20 || {};
+        const defDC = d20c.defaultDC || 12, loDC = d20c.minDC || 5, hiDC = d20c.maxDC || 25;
+        parts.push('【D20 CHECK · 检定系统】关键判定（攻击/技能/说服/潜行/察觉/危险动作/胜负手）🈲禁止自行脑补成败！判定必须交给解析端掷骰：');
+        parts.push('- 在 STATE BLOCK 里加一个顶层键 "check"：{"check":{"who":"npc_角色名 或 player","skill":"检定名(如 说服/敏捷/潜行)","dc":难度,"mod":属性加值,"reason":"为何检定"}}');
+        parts.push(`- dc 由解析端锁定：不写 → 默认 ${defDC}；越界 → 钳制 ${loDC}~${hiDC}；天然20必成 / 天然1必败；每轮最多一个 check`);
+        parts.push('- 掷骰由解析端完成（d20 + mod ≥ dc 成功），结果下一轮注入【CHECK RESULT】——正文必须按结果写剧情，🈲禁止与结果矛盾');
+        if (lastCheckResult) parts.push('【CHECK RESULT】上轮检定结果：' + formatCheckResult(lastCheckResult));
         parts.push('');
     }
 
@@ -3970,6 +4056,11 @@ function renderSettings() {
         baseHtml += `<div class="ws-set-group ws-set-grow" title="格式不对时看板娘弹气泡+重新生成按钮，状态/记忆不更新"><div class="ws-set-label">状态块格式校验</div><select id="ws-formatcheck">`;
         baseHtml += `<option value="strict" ${fcMode === 'strict' ? 'selected' : ''}>严格（全查）</option><option value="loose" ${fcMode === 'loose' ? 'selected' : ''}>宽松（只查有无状态块）</option><option value="off" ${fcMode === 'off' ? 'selected' : ''}>关闭</option>`;
         baseHtml += `</select></div>`;
+        // v7.5.22：D20检定模式（学自MVU规则引擎——关键判定掷骰由解析端生成/校验，模型不可自行脑补成败）
+        const d20Cfg = settings.d20 || {};
+        baseHtml += `<div class="ws-set-group ws-set-grow" title="开启后：关键判定（攻击/技能/说服/潜行/危险动作）必须在状态块里声明 check，由扩展掷 d20 判定（DC锁定+结果下一轮注入），模型不可自行脑补成败"><div class="ws-set-label">D20检定</div><select id="ws-d20mode">`;
+        baseHtml += `<option value="off" ${!d20Cfg.on ? 'selected' : ''}>关闭</option><option value="on" ${d20Cfg.on ? 'selected' : ''}>开启</option>`;
+        baseHtml += `</select> <input type="number" id="ws-d20dc" min="1" max="30" value="${d20Cfg.defaultDC ?? 12}" title="默认难度DC（模型未写dc时使用）" style="width:52px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:inherit;border-radius:6px;padding:2px 6px;font-size:11px"></div>`;
         baseHtml += `</div>`;
         html += `<div class="ws-set-label" style="margin-top:8px">🌍 基础</div>` + baseHtml;
 
@@ -4443,6 +4534,20 @@ function bindSettingsEvents() {
     // v7.3：格式校验开关
     const fc = document.getElementById('ws-formatcheck');
     if (fc) fc.onchange = () => { settings.formatCheck = fc.value; saveSettings(); };
+    // v7.5.22：D20检定模式开关 + 默认DC
+    const d20m = document.getElementById('ws-d20mode');
+    if (d20m) d20m.onchange = () => {
+        settings.d20 = settings.d20 || {};
+        settings.d20.on = d20m.value === 'on';
+        saveSettings();
+        renderPanel();
+    };
+    const d20dc = document.getElementById('ws-d20dc');
+    if (d20dc) d20dc.onchange = () => {
+        settings.d20 = settings.d20 || {};
+        const v = parseInt(d20dc.value, 10);
+        if (Number.isFinite(v)) { settings.d20.defaultDC = Math.max(1, Math.min(30, v)); saveSettings(); }
+    };
     if (st) st.onchange = () => {
         settings.worldType = st.value;
         saveSettings();
@@ -5101,6 +5206,7 @@ function showFormatErrorBubble(err) {
         'bad-value': '字段值非法',
         'chain-leak': '思维链侧漏',
         'init-incomplete': '角色初始化不完整',
+        'bad-check': '检定格式错误',
     })[err?.reason] || '格式错误';
     bubble.innerHTML = `
         <div class="ws-bubble-line ws-bubble-err-title">⚠️ 状态块${reasonLabel}！</div>
