@@ -838,8 +838,12 @@ function loadState() {
             if (raw === '__IDB__' || !raw) {
                 // 状态在 IndexedDB（超大状态兜底）——异步读，先标记等待。
                 // !raw 也查：localStorage 满时 '__IDB__' 标记可能写不进 → 按 IDB 有无兜底（双保险）
+                // v7.5.19（F-会话级存档）竞态修复：IDB 读取异步返回，若期间切了聊天，
+                // 旧聊天的状态回包会覆盖新聊天 worldState（多场景快速切换 = 串档点）。
+                // 回包时校验当前 chatId 仍是请求时的聊天，不是则丢弃过期结果。
+                const reqChatId = chatId;
                 IMG_DB.getState(chatId).then(st => {
-                    if (st && typeof st === 'object') {
+                    if (st && typeof st === 'object' && getCurrentChatId() === reqChatId) {
                         worldState = st;
                         ensureNpcDefaults();
                         renderPanel();
